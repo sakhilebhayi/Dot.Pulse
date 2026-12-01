@@ -28,7 +28,8 @@ use Throwable;
 
 /**
  * One line: the thing it is about on top, the messages, the composer, and what can be done next.
- * Polls every 10 seconds while the page is in view. Every read goes through LineService (present, thread), so an
+ * Opens on the newest messages (a window of `pulse.lines.thread_window`); "Earlier messages" reaches back one window at
+ * a time. Polls every 10 seconds while the page is in view, and a poll that finds nothing new does not re-render. Every read goes through LineService (present, thread), so an
  * anonymous professional is an alias and a card on the employer's screen and never a name.
  *
  *   <livewire:pulse.lines.thread :conversation="$conversation" />
@@ -62,22 +63,53 @@ class Thread extends Component
     #[Locked]
     public ?int $reportingMessage = null;
 
+    /** The oldest message the thread shows (0: from the line's first message). New messages always join the end. */
+    #[Locked]
+    public int $fromId = 0;
+
+    /** What the last render showed, so a poll that finds nothing new skips the render. */
+    #[Locked]
+    public string $seen = '';
+
     public function mount(PulseConversation $conversation, LineService $lines): void
     {
         abort_unless(Gate::forUser(auth()->user())->allows('view', $conversation), 404);
 
         $this->conversationId = $conversation->id;
+        $this->fromId = $lines->threadWindowStart(auth()->user(), $conversation);
         $this->resetSlip();
         $lines->markRead(auth()->user(), $conversation);
     }
 
-    /** The ten second poll: show what is new and mark it read. */
+    /**
+     * The ten second poll: mark what is new as read and show it. When nothing changed since the last render (no new,
+     * erased or edited message, quote, review or line state) the conversation is not rendered again: a constant number
+     * of queries however long the line is.
+     */
     public function refresh(LineService $lines): void
     {
+        $user = auth()->user();
         $c = $this->line();
-        if ($lines->present(auth()->user(), $c)['unread']) {
-            $lines->markRead(auth()->user(), $c);
+
+        if ($lines->isUnread($user, $c)) {
+            $lines->markRead($user, $c);
+
+            return; // the read mark moved: render
         }
+
+        if ($this->seen !== '' && hash_equals($this->seen, $this->fingerprint($c))) {
+            $this->skipRender();
+        }
+    }
+
+    /** Reach back one more window of messages. The ones on screen stay; the earlier ones join above them. */
+    public function loadEarlier(LineService $lines): void
+    {
+        if ($this->fromId === 0) {
+            return;
+        }
+
+        $this->fromId = $lines->threadWindowStart(auth()->user(), $this->line(), $this->fromId);
     }
 
     #[On('line-reported')]
@@ -223,6 +255,27 @@ class Thread extends Component
         return $c;
     }
 
+    /** Everything the thread shows that someone else can change, in one query. */
+    private function fingerprint(PulseConversation $c): string
+    {
+        $of = fn (string $table, string $column = 'pulse_conversation_id') => DB::table($table)->where($column, $c->id);
+
+        $row = DB::query()
+            ->selectSub($of('pulse_messages')->selectRaw('MAX(id)'), 'm_last')
+            ->selectSub($of('pulse_messages')->selectRaw('COUNT(*)'), 'm_count')
+            ->selectSub($of('pulse_messages')->selectRaw('COUNT(erased_at)'), 'm_erased')
+            ->selectSub($of('pulse_messages')->selectRaw('MAX(updated_at)'), 'm_at')
+            ->selectSub($of('pulse_quotes')->selectRaw('MAX(updated_at)'), 'q_at')
+            ->selectSub($of('pulse_quotes')->selectRaw('COUNT(*)'), 'q_count')
+            ->selectSub($of('pulse_reviews', 'conversation_id')->selectRaw('MAX(updated_at)'), 'r_at')
+            ->selectSub($of('pulse_reviews', 'conversation_id')->selectRaw('COUNT(*)'), 'r_count')
+            ->first();
+
+        return hash('xxh128', json_encode([
+            $c->status, $c->updated_at?->format('Y-m-d H:i:s.u'), $c->last_message_at?->format('Y-m-d H:i:s'), $this->fromId, (array) $row,
+        ]));
+    }
+
     /** @return mixed one column of the viewer's per line row (muted, archived_at) */
     protected function pivot(string $column): mixed
     {
@@ -268,8 +321,10 @@ class Thread extends Component
     {
         $user = auth()->user();
         $c = $this->line();
+        $this->seen = $this->fingerprint($c); // before the messages are read: a message landing in between re-renders next poll
         $line = $lines->present($user, $c);
-        $messages = $lines->thread($user, $c);
+        $messages = $lines->thread($user, $c, fromId: $this->fromId);
+        $hasEarlier = $this->fromId > 0;
 
         $group = $line['quote_group'];
         $siblings = $group !== null ? PulseConversation::query()->where('quote_group', $group)->count() : 0;
@@ -277,6 +332,7 @@ class Thread extends Component
         return view('livewire.pulse.lines.thread', [
             'line' => $line,
             'messages' => $messages,
+            'hasEarlier' => $hasEarlier,
             'model' => $c,
             'quotes' => $this->quotesFor($c),
             'compareUrl' => $siblings > 1 ? route('lines.quotes', $group) : null,

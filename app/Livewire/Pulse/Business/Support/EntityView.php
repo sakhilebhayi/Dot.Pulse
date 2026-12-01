@@ -36,6 +36,10 @@ class EntityView
         $response = ResponseStats::for($entity);
         $reviews = app(ReviewService::class);
 
+        // Gathered once: the ladder, the status line and the stats all read the same counts.
+        $stats = app(EntityService::class)->stats($entity);
+        $rungs = $verification->ladder($entity, $stats);
+
         return [
             'entity' => $entity,
             'logo' => $entity->logo_media_id ? $media->url($entity->logo_media_id, 'medium') : null,
@@ -43,11 +47,11 @@ class EntityView
             'place' => $entity->place ? $places->label($entity->place) : null,
             'offers' => $offers,
             'roles' => $roles,
-            'ladder' => self::ladder($entity),
-            'status' => $verification->summary($entity),
+            'ladder' => self::ladder($entity, $rungs),
+            'status' => $verification->summary($entity, $rungs),
             // "1 of 1 answered" says nothing: the numbers appear once there are five first messages to count.
             'response' => $response['response_rate'] === null || $response['received'] < 5 ? null : $response,
-            'stats' => app(EntityService::class)->stats($entity),
+            'stats' => $stats,
             // Earned reviews only: written after a result both sides confirmed, shown once both sides have written theirs.
             'reviews' => $reviews->forSubject($entity, 10),
             'reviewSummary' => $reviews->summary($entity),
@@ -61,7 +65,8 @@ class EntityView
      *
      * @return list<array<string, mixed>>
      */
-    public static function ladder(PulseEntity $entity): array
+    /** @param  list<array<string, mixed>>|null  $rungs  VerificationService::ladder() for this page, when already gathered */
+    public static function ladder(PulseEntity $entity, ?array $rungs = null): array
     {
         $sources = [
             'infodot_redeem_teams' => 'InfoDot sign-in',
@@ -77,7 +82,7 @@ class EntityView
             $r['source'] = $sources[$r['source'] ?? ''] ?? ($r['source'] ?? null);
 
             return $r;
-        }, app(VerificationService::class)->ladder($entity));
+        }, $rungs ?? app(VerificationService::class)->ladder($entity));
     }
 
     /** "usually within 3 hours", from a median in seconds. */

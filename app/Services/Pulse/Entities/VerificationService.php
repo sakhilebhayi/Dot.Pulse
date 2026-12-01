@@ -40,9 +40,10 @@ class VerificationService
      * Ordered rungs, strongest first. Each: key, label, state (checked|claimed|missing), at (ISO time or null),
      * source (where the fact came from) and detail (a plain sentence).
      *
+     * @param  array<string, mixed>|null  $stats  EntityService::stats() for this page, when the caller already has it
      * @return list<array{key: string, label: string, state: string, at: ?string, source: string, detail: string}>
      */
-    public function ladder(PulseEntity $e): array
+    public function ladder(PulseEntity $e, ?array $stats = null): array
     {
         $rungs = [];
         $info = (array) $e->infodot_verification;
@@ -78,7 +79,7 @@ class VerificationService
             ? $this->rung('phone', 'Phone number', 'claimed', $claims['phone']['at'] ?? null, 'business_claim', 'The business gives a phone number. Pulse has not called it.')
             : $this->rung('phone', 'Phone number', 'missing', null, 'business_claim', 'No phone number given.');
 
-        $stats = app(EntityService::class)->stats($e);
+        $stats ??= app(EntityService::class)->stats($e);
         $outcomes = (int) $stats['confirmed_outcomes'];
         $rungs[] = $outcomes > 0
             ? $this->rung('outcomes', 'Confirmed results', 'checked', $this->lastOutcomeAt($e), 'pulse_conversations',
@@ -88,10 +89,13 @@ class VerificationService
         return $rungs;
     }
 
-    /** @return array{status: string, label: string, checked: int, claimed: int} */
-    public function summary(PulseEntity $e): array
+    /**
+     * @param  list<array<string, mixed>>|null  $rungs  ladder() for this page, when the caller already has it
+     * @return array{status: string, label: string, checked: int, claimed: int}
+     */
+    public function summary(PulseEntity $e, ?array $rungs = null): array
     {
-        $rungs = $this->ladder($e);
+        $rungs ??= $this->ladder($e);
         $checked = count(array_filter($rungs, fn ($r) => $r['state'] === 'checked'));
 
         // One vocabulary: a page is vouched for by InfoDot, or it is a claim, and the label says how many checks back it.

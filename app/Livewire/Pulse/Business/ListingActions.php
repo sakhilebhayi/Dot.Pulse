@@ -59,7 +59,7 @@ class ListingActions extends Component
         $this->type = $type;
         $this->id = $id;
 
-        abort_if($this->subject() === null, 404);
+        abort_if($this->subject === null, 404); // the computed property: render reuses it instead of fetching again
     }
 
     #[Computed]
@@ -77,7 +77,7 @@ class ListingActions extends Component
     #[Computed]
     public function entity(): ?PulseEntity
     {
-        $s = $this->subject();
+        $s = $this->subject;
 
         return match (true) {
             $s instanceof PulseEntity => $s,
@@ -91,7 +91,7 @@ class ListingActions extends Component
     public function own(): bool
     {
         $user = auth()->user();
-        $s = $this->subject();
+        $s = $this->subject;
 
         if ($s instanceof PulseNeed) {
             return $s->user_id === $user->id;
@@ -103,7 +103,7 @@ class ListingActions extends Component
     #[Computed]
     public function signal(): ?PulseSignal
     {
-        $s = $this->subject();
+        $s = $this->subject;
 
         if ($s === null) {
             return null;
@@ -199,7 +199,7 @@ class ListingActions extends Component
         }
 
         try {
-            $reports->report(auth()->user(), $this->subject(), $this->reason, $this->note ?: null);
+            $reports->report(auth()->user(), $this->subject, $this->reason, $this->note ?: null);
         } catch (ValidationException $e) {
             foreach ($e->errors() as $key => $messages) {
                 $this->addError($key, $messages[0]);
@@ -240,7 +240,7 @@ class ListingActions extends Component
             return null;
         }
 
-        $target = $this->subject() instanceof PulseNeed ? User::query()->find($this->subject()->user_id) : $this->entity;
+        $target = $this->subject instanceof PulseNeed ? User::query()->find($this->subject->user_id) : $this->entity;
 
         try {
             $blocks->block(auth()->user(), $target);

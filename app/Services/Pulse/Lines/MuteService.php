@@ -42,10 +42,19 @@ class MuteService
         return PulseMute::query()->where(['user_id' => $u->id, 'kind' => $kind, 'target' => mb_strtolower((string) $value)])->exists();
     }
 
-    /** @return Collection<int, PulseMute> */
-    public function all(User $u): Collection
+    /**
+     * The person's mutes in a stable order, at most `$limit` (a list on a page must not grow without end).
+     *
+     * @return Collection<int, PulseMute>
+     */
+    public function all(User $u, int $limit = 500): Collection
     {
-        return PulseMute::query()->where('user_id', $u->id)->orderBy('kind')->orderBy('target')->get();
+        return PulseMute::query()->where('user_id', $u->id)->orderBy('kind')->orderBy('target')->limit($limit)->get();
+    }
+
+    public function count(User $u): int
+    {
+        return PulseMute::query()->where('user_id', $u->id)->count();
     }
 
     /**

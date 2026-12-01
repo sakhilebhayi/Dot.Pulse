@@ -240,6 +240,9 @@ class EntityService
         Audit::record($by, 'entity.restore', $e);
     }
 
+    /** Whether the lines tables exist (they always do once migrated): asked once per process, not three times a page. */
+    private static ?bool $linesReady = null;
+
     /** Real counts only. Response figures come from conversations (agent D3's tables) and are null when there are none. */
     public function stats(PulseEntity $e): array
     {
@@ -253,7 +256,7 @@ class EntityService
             'confirmed_outcomes' => 0,
         ];
 
-        if (! Schema::hasTable('pulse_conversations') || ! Schema::hasColumn('pulse_conversations', 'entity_id')) {
+        if (! (self::$linesReady ??= Schema::hasTable('pulse_conversations') && Schema::hasColumn('pulse_conversations', 'entity_id'))) {
             return $stats;
         }
 

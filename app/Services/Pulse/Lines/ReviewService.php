@@ -184,10 +184,10 @@ class ReviewService
         return ['count' => $n, 'average' => $n > 0 ? round((float) $row->avg_rating, 1) : null];
     }
 
-    /** The reviews this person wrote, visible to them whether or not they are revealed yet. */
-    public function mine(User $u): Collection
+    /** The reviews this person wrote (the newest `$limit`), visible to them whether or not they are revealed yet. */
+    public function mine(User $u, int $limit = 100): Collection
     {
-        return PulseReview::query()->where('user_id', $u->id)->latest('id')->get();
+        return PulseReview::query()->where('user_id', $u->id)->latest('id')->limit($limit)->get();
     }
 
     /** @return array<string, mixed> */

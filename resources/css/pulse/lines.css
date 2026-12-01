@@ -627,6 +627,29 @@
     padding: var(--s-sm) 0 var(--s-md);
 }
 
+/* "Earlier messages": a quiet link at the head of a long line, a full tap target on every screen. */
+.ln-earlier {
+    display: flex;
+    justify-content: center;
+}
+
+.ln-earlier__btn {
+    min-height: var(--tap);
+    padding-inline: 12px;
+}
+
+.ln-earlier__btn:focus-visible {
+    outline: 2px solid var(--c-link);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
+}
+
+.ln-earlier__btn:disabled {
+    color: var(--c-muted);
+    cursor: progress;
+    text-decoration: none;
+}
+
 .ln-day {
     margin-top: var(--s-sm);
     color: var(--c-muted);

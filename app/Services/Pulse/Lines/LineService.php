@@ -402,7 +402,8 @@ class LineService
     /**
      * Filters: tab (requests|open|sent|closed|ignored|all, default open), kind, entity_id (a page id, or 'none' for
      * only the lines that are the person's own and not a page's), unread (bool), archived (bool: only the lines the
-     * person archived; without it archived lines are left out of every tab), per_page.
+     * person archived; without it archived lines are left out of every tab), per_page, pages (the ids of the pages the
+     * person answers for, when the caller already looked them up this request: one lookup for a screen of counts).
      * Items are arrays from present(): safe to send to a client.
      *
      * @param  array<string, mixed>  $filters
@@ -410,12 +411,14 @@ class LineService
     public function inbox(User $u, array $filters = []): LengthAwarePaginator
     {
         $tab = (string) ($filters['tab'] ?? 'open');
-        $entityIds = PulseConversation::responderEntityIds($u);
+        $entityIds = isset($filters['pages']) && is_array($filters['pages'])
+            ? array_values(array_map('intval', $filters['pages']))
+            : PulseConversation::responderEntityIds($u);
 
         $recipientSide = fn ($q) => $q->where(fn ($w) => $w->where('recipient_id', $u->id)->when($entityIds !== [], fn ($x) => $x->orWhereIn('entity_id', $entityIds)));
         $initiatorSide = fn ($q) => $q->where(fn ($w) => $w->where('initiator_id', $u->id)->when($entityIds !== [], fn ($x) => $x->orWhereIn('initiator_entity_id', $entityIds)));
 
-        $query = PulseConversation::query()->visibleTo($u)
+        $query = PulseConversation::query()->visibleTo($u, $entityIds)
             ->with(['initiator:id,name,profile_photo_path', 'entity:id,slug,name,logo_media_id', 'initiatorEntity:id,slug,name,logo_media_id']);
 
         match ($tab) {
@@ -432,7 +435,7 @@ class LineService
         }
 
         if (! empty($filters['unread'])) {
-            $query->unreadFor($u, [PulseConversation::REQUESTED, PulseConversation::OPEN]);
+            $query->unreadFor($u, [PulseConversation::REQUESTED, PulseConversation::OPEN], $entityIds);
         }
 
         if (($filters['entity_id'] ?? null) === 'none') {
@@ -508,14 +511,40 @@ class LineService
     }
 
     /**
+     * The messages of a line, oldest first: the newest window by default, what came after `$afterId`, or everything
+     * from `$fromId` on (see LinePresenter::thread).
+     *
      * @return list<array<string, mixed>>
      */
-    public function thread(User $viewer, PulseConversation $c, ?int $afterId = null): array
+    public function thread(User $viewer, PulseConversation $c, ?int $afterId = null, ?int $fromId = null): array
     {
         Gate::forUser($viewer)->authorize('view', $c);
         $this->loadParties($c);
 
-        return $this->presenter->thread($viewer, $c, $afterId);
+        return $this->presenter->thread($viewer, $c, $afterId, self::threadWindow(), $fromId);
+    }
+
+    /**
+     * The first message id of a window of messages: the newest window, or the one just before `$beforeId` when the
+     * reader asks for earlier messages. 0 means the window reaches the line's first message.
+     */
+    public function threadWindowStart(User $viewer, PulseConversation $c, ?int $beforeId = null): int
+    {
+        Gate::forUser($viewer)->authorize('view', $c);
+
+        return $this->presenter->windowStart($c, self::threadWindow(), $beforeId);
+    }
+
+    /** Whether the viewer's side has something it has not read (no extra queries: the line's own columns). */
+    public function isUnread(User $viewer, PulseConversation $c): bool
+    {
+        return $this->presenter->isUnread($viewer, $c);
+    }
+
+    /** How many messages a thread opens with, and how many more each "Earlier messages" adds. */
+    public static function threadWindow(): int
+    {
+        return max(1, (int) config('pulse.lines.thread_window', 200));
     }
 
     // ---------------------------------------------------------------- helpers shared with the other services
