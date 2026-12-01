@@ -153,7 +153,7 @@
                 @php $day = $thisDay; @endphp
                 <h2 class="ln-day">{{ $m['created_at']?->isToday() ? 'Today' : ($m['created_at']?->isYesterday() ? 'Yesterday' : Words::date($m['created_at'])) }}</h2>
             @endif
-            <div wire:key="m-{{ $m['id'] }}" data-msg @if ($loop->last) data-latest @endif>
+            <div wire:key="m-{{ $m['id'] }}" @if ($loop->last) data-latest @endif data-msg>
                 @include('livewire.pulse.lines.partials.message', ['m' => $m, 'viewerSide' => $side, 'quotes' => $quotes, 'canDecide' => $canDecide, 'canReport' => $canReport, 'closedReason' => $line['closed_reason'] ?? null])
             </div>
         @empty
