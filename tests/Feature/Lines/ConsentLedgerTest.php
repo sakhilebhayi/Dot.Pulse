@@ -126,15 +126,17 @@ class ConsentLedgerTest extends TestCase
         $need = $this->need($user);
         $page = $this->page(null, ['name' => 'Moyo Plumbing', 'contact_policy' => 'context']);
         $this->offer($page);
+        // A slip must hold until today or later, so the date is relative: a fixed date expired on 2026-12-01 and turned CI red.
+        $validUntil = now()->addDays(14);
         [$line] = app(QuoteService::class)->request($user, ['need' => $need->id], [$page->id], $this->card());
         app(QuoteService::class)->respond($this->responderOf($page), $line, [
             'amount_cents' => 100000, 'earliest_date' => now()->addDay()->toDateString(), 'included' => 'Labour',
-            'valid_until' => '2026-11-30',
+            'valid_until' => $validUntil->toDateString(),
         ]);
 
         $sentence = collect($this->sentences($user))->first(fn ($s) => str_contains($s, 'your quote'));
 
-        $this->assertSame('Moyo Plumbing may message you about your quote until 30 Nov.', $sentence);
+        $this->assertSame('Moyo Plumbing may message you about your quote until '.$validUntil->format('j M').'.', $sentence);
     }
 
     public function test_withdrawing_changes_the_real_setting(): void
