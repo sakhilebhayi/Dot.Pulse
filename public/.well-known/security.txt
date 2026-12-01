@@ -1,0 +1,7 @@
+# Dot.Pulse vulnerability disclosure (RFC 9116)
+Contact: mailto:privacy@infodot.co.za
+Policy: https://github.com/sakhilebhayi/Dot.Pulse/blob/main/SECURITY.md
+Policy: https://infodot.co.za/security
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://pulse.infodot.co.za/.well-known/security.txt
