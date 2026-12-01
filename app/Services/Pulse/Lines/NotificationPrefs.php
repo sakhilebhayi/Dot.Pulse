@@ -4,6 +4,7 @@ namespace App\Services\Pulse\Lines;
 
 use App\Models\PulseNotificationPref;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use DateTimeZone;
 use Illuminate\Validation\ValidationException;
 
@@ -148,6 +149,28 @@ class NotificationPrefs
         }
 
         return $start < $end ? ($minutes >= $start && $minutes < $end) : ($minutes >= $start || $minutes < $end);
+    }
+
+    /**
+     * When the person's current quiet hours end, or null when they are not in quiet hours now. Used to defer an email
+     * to the end of the quiet window instead of dropping it (EA-3, E-10).
+     */
+    public function quietUntil(User $u): ?CarbonInterface
+    {
+        if (! $this->quietNow($u)) {
+            return null;
+        }
+
+        $pref = PulseNotificationPref::query()->where('user_id', $u->id)->first();
+        $local = now($pref->timezone ?: 'Africa/Johannesburg');
+        [$eh, $em] = array_map('intval', explode(':', $pref->quiet_end));
+        $end = $local->copy()->setTime($eh, $em);
+
+        if ($end->lte($local)) {
+            $end->addDay(); // a window like 22:00 to 06:00, seen from before midnight
+        }
+
+        return $end->utc();
     }
 
     /** @return array<string, mixed> */

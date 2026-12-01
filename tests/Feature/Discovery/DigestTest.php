@@ -267,6 +267,9 @@ class DigestTest extends TestCase
     public function test_the_command_sends_only_to_people_who_are_due_and_have_something_real(): void
     {
         Notification::fake();
+        // The stored match here is a hand-made fixture the real Matcher would not produce; the digest's own match refresh
+        // (EA-3, E-02, tested in tests/Feature/Communication) would replace it, so it is off for this test of who is due.
+        config(['pulse.digest.refresh_matches' => false]);
         $this->travelTo(now()->setDate(2026, 11, 10)->setTime(5, 45));
         $this->item();
         $this->dPrefs($this->me);

@@ -111,8 +111,10 @@ return [
     */
 
     'from' => [
-        'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
-        'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
+        // EA-3 (E-07): an unset, empty or literal "null" sender must never reach a mail server (a null From address
+        // breaks every email). env() already turns the string "null" into null, so `?:` covers all three cases.
+        'address' => env('MAIL_FROM_ADDRESS') ?: 'no-reply@infodot.co.za',
+        'name' => env('MAIL_FROM_NAME') ?: 'Dot.Pulse',
     ],
 
 ];

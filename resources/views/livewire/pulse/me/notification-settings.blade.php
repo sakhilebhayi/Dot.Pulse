@@ -27,8 +27,8 @@
     <fieldset class="me-choices">
         <legend class="pk-field__label">How fast email arrives</legend>
         @include('livewire.pulse.me.partials.choice', ['name' => 'frequency', 'value' => 'instant', 'model' => 'frequency', 'title' => 'Right away', 'text' => 'One email when it happens.'])
-        @include('livewire.pulse.me.partials.choice', ['name' => 'frequency', 'value' => 'daily', 'model' => 'frequency', 'title' => 'Daily', 'text' => 'No email as things happen. They wait for you in the app. Your summary, if you turn it on below, comes every day.'])
-        @include('livewire.pulse.me.partials.choice', ['name' => 'frequency', 'value' => 'weekly', 'model' => 'frequency', 'title' => 'Weekly', 'text' => 'No email as things happen. They wait for you in the app. Your summary, if you turn it on below, comes on Mondays.'])
+        @include('livewire.pulse.me.partials.choice', ['name' => 'frequency', 'value' => 'daily', 'model' => 'frequency', 'title' => 'Daily', 'text' => 'No email as things happen. They wait for you in the app, and your summary, if you turn it on below, lists anything still unread. It comes every day.'])
+        @include('livewire.pulse.me.partials.choice', ['name' => 'frequency', 'value' => 'weekly', 'model' => 'frequency', 'title' => 'Weekly', 'text' => 'No email as things happen. They wait for you in the app, and your summary, if you turn it on below, lists anything still unread. It comes on Mondays.'])
         @include('livewire.pulse.me.partials.choice', ['name' => 'frequency', 'value' => 'off', 'model' => 'frequency', 'title' => 'Off', 'text' => 'No email from Pulse. Safety messages about your account still reach you.'])
     </fieldset>
 

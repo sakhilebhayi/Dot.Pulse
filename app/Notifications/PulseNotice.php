@@ -17,6 +17,12 @@ class PulseNotice extends Notification implements ShouldQueue
 {
     use Queueable;
 
+    /** EA-3 (E-05): a mail server hiccup is retried, spaced out, before the job lands in failed_jobs. */
+    public int $tries = 4;
+
+    /** Set on an email held for quiet hours: the id of its in-app copy. Once that is read, the email is not sent. */
+    public ?string $unlessReadId = null;
+
     /** @param  array<string, mixed>  $payload @param  list<string>  $channels */
     public function __construct(public array $payload, public array $channels = ['database'])
     {
@@ -26,6 +32,21 @@ class PulseNotice extends Notification implements ShouldQueue
     public function via(object $notifiable): array
     {
         return $this->channels;
+    }
+
+    /** @return list<int> seconds to wait before each retry */
+    public function backoff(): array
+    {
+        return [60, 300, 900];
+    }
+
+    public function shouldSend(object $notifiable, string $channel): bool
+    {
+        if ($channel !== 'mail' || $this->unlessReadId === null || ! method_exists($notifiable, 'notifications')) {
+            return true;
+        }
+
+        return ! $notifiable->notifications()->whereKey($this->unlessReadId)->whereNotNull('read_at')->exists();
     }
 
     /** @return array<string, mixed> */

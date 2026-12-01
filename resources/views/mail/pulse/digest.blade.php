@@ -13,6 +13,23 @@
 <tr><td style="background:#FFFFFF;padding:24px;">
 <p style="margin:0 0 4px 0;font-size:20px;font-weight:700;letter-spacing:-0.02em;">{{ $digest['subject'] }}</p>
 <p style="margin:0 0 20px 0;color:#4B5266;">{{ $digest['intro'] }}</p>
+@if (! empty($digest['waiting']))
+<p style="margin:0 0 8px 0;font-family:Menlo,Consolas,monospace;font-size:12px;color:#4B5266;text-transform:uppercase;">Waiting for you</p>
+@foreach ($digest['waiting'] as $note)
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 12px 0;border-top:1px solid #C9CDD8;">
+<tr><td style="padding:10px 0 0 0;">
+<p style="margin:0 0 2px 0;font-weight:700;"><a href="{{ $note['url'] }}" style="color:#1F3CFF;text-decoration:none;">{{ $note['title'] }}</a>@if ($note['count'] > 1) <span style="color:#4B5266;font-weight:400;">({{ $note['count'] }})</span>@endif</p>
+@if ($note['body'] !== '')<p style="margin:0;color:#4B5266;">{{ \Illuminate\Support\Str::limit($note['body'], 160) }}</p>@endif
+</td></tr>
+</table>
+@endforeach
+@if (($digest['waiting_more'] ?? 0) > 0)
+<p style="margin:0 0 16px 0;color:#4B5266;">{{ $digest['waiting_more'] }} more in your notifications on Pulse.</p>
+@endif
+@if (! empty($digest['items']))
+<p style="margin:20px 0 8px 0;font-family:Menlo,Consolas,monospace;font-size:12px;color:#4B5266;text-transform:uppercase;">New on the Floor</p>
+@endif
+@endif
 @foreach ($digest['items'] as $item)
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px 0;border-top:2px solid #0B0E1A;">
 <tr><td style="padding:12px 0 0 0;">

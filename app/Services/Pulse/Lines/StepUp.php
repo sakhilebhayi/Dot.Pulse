@@ -7,6 +7,7 @@ use App\Notifications\StepUpCode;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * Step-up confirmation for downloading and erasing your data. Pulse has no passwords to re-ask (everyone signs in
@@ -60,7 +61,18 @@ class StepUp
 
         Cache::put($this->key($user, $action), ['hash' => $this->hash($user, $action, $code), 'tries' => 0], now()->addMinutes($minutes));
 
-        $user->notify(new StepUpCode($code, $action, $minutes));
+        try {
+            $user->notify(new StepUpCode($code, $action, $minutes));
+        } catch (Throwable $e) {
+            // EA-3 (E-06): a mail server that is down is not the person's fault. Nothing is used up: the code is
+            // withdrawn, the send does not count against the hourly limit, and they are told plainly to try again.
+            report($e);
+            Cache::forget($this->key($user, $action));
+            RateLimiter::decrement($limit, 3600);
+
+            throw ValidationException::withMessages(['code' => 'We could not send the email just now. Nothing was used up: try again in a few minutes.']);
+        }
+
         AuditLog::record($user, 'privacy.stepup_sent', null, ['action' => $action]);
     }
 

@@ -3,6 +3,24 @@
 
 {!! $digest['intro'] !!}
 
+@if (! empty($digest['waiting']))
+WAITING FOR YOU
+@foreach ($digest['waiting'] as $note)
+{!! $note['title'] !!}{!! $note['count'] > 1 ? ' ('.$note['count'].')' : '' !!}
+@if ($note['body'] !== ''){!! $note['body'] !!}
+@endif
+{!! $note['url'] !!}
+
+@endforeach
+@if (($digest['waiting_more'] ?? 0) > 0)
+{!! $digest['waiting_more'] !!} more in your notifications on Pulse.
+
+@endif
+@if (! empty($digest['items']))
+NEW ON THE FLOOR
+
+@endif
+@endif
 @foreach ($digest['items'] as $item)
 {!! strtoupper($item['kind_label']) !!}{!! $item['place'] ? ' - '.$item['place'] : '' !!}
 {!! $item['title'] !!}
