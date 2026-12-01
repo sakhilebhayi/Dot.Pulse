@@ -24,6 +24,7 @@ class EssentialCronTest extends TestCase
         'pulse:digest' => true,        // the digest email
         'pulse:expire' => true,        // hiring signal lapsed (to page owners and admins)
         'pulse:retention' => false,
+        'pulse:heartbeat' => false,    // EA-6 scheduler heartbeat; sends nothing, kept running by dot_cron.always
     ];
 
     /** The artisan command name of a scheduled event ("'/usr/bin/php' 'artisan' pulse:digest" gives pulse:digest). */

@@ -51,7 +51,7 @@ class HealthStatusTest extends TestCase
         $response->assertOk()
             ->assertJson(['status' => 'ok', 'checks' => ['scheduler' => 'ok', 'queue' => 'ok', 'failed_jobs' => 'attention'], 'failed_jobs' => 1]);
         $this->assertLessThanOrEqual(5, $response->json('scheduler_heartbeat_age_seconds'));
-        $this->assertSame(['status', 'checks', 'scheduler_heartbeat_age_seconds', 'queue_heartbeat_age_seconds', 'failed_jobs'], array_keys($response->json()));
+        $this->assertSame(['status', 'checks', 'scheduler_heartbeat_age_seconds', 'queue_heartbeat_age_seconds', 'failed_jobs', 'failed_jobs_last_24h'], array_keys($response->json()));
         $this->assertStringNotContainsString('never shown', $response->getContent());
         $this->assertStringNotContainsString('/home/', $response->getContent());
         $this->assertSame('no-store, private', $response->headers->get('Cache-Control'));
