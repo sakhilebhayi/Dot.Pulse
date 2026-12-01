@@ -1,8 +1,14 @@
 name: CI
 
-# Runs the test suite on every pull request (whatever its base branch, so stacked
-# PRs are covered) and on pushes to the trunk. The suite uses in-memory SQLite
-# from phpunit.xml and fakes Vite, so no database or asset build is needed.
+# Runs on every pull request (whatever its base branch, so stacked PRs are
+# covered) and on pushes to the trunk. deploy.yml calls it as the release gate,
+# so every job below that is not marked informational blocks a release.
+#   tests     the PHPUnit suite on in-memory SQLite (phpunit.xml; Vite is faked).
+#   quality   EA-6 O-09: Pint, composer audit, npm audit, and the real Vite build
+#             with the two entries the guest layout needs.
+#   pgsql     EA-6 O-09, informational: every migration on a real PostgreSQL. The
+#             production engine is not confirmed (audit O-04); this job never
+#             blocks a release and becomes a gate once the owner confirms pgsql.
 on:
   # Called by deploy.yml as the release gate.
   workflow_call: {}
@@ -58,4 +64,128 @@ jobs:
           SESSION_DRIVER: array
           MAIL_MAILER: array
           BROADCAST_CONNECTION: log
+        # memory_limit comes from phpunit.xml (EA-6 Q-04).
         run: ./vendor/bin/phpunit --colors=never
+
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          tools: composer:v2
+          coverage: none
+          extensions: sqlite3, pdo_sqlite, mbstring, intl, bcmath, curl
+
+      - name: Cache Composer dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache/files
+          key: ${{ runner.os }}-php-8.4-composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-php-8.4-composer-
+
+      - name: Prepare environment
+        run: cp .env.example .env
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Pint
+        run: vendor/bin/pint --test
+
+      # TODO(EA-1): report-only until EA-1 updates symfony/* and laravel/framework (audit S-03: 6 advisories on the
+      # baseline). The final re-score phase removes the `|| ...` so an advisory fails CI. A reviewed exception belongs
+      # in composer.json config.audit.ignore, with its reason.
+      - name: Composer audit (report-only until EA-1)
+        run: |
+          composer audit --locked --no-interaction || echo "::warning::composer audit reports advisories (above). Report-only until EA-1 lands; then this step fails CI."
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: npm audit (runtime dependencies)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Vite build
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          test -s public/build/manifest.json
+          python3 - <<'PY'
+          import json, sys
+          m = json.load(open('public/build/manifest.json'))
+          missing = [e for e in ('resources/css/app.css', 'resources/js/app.js') if e not in m]
+          if missing:
+              print('::error::manifest.json lacks ' + ', '.join(missing) + ': /login would answer 500 (Vite manifest entry not found)')
+              sys.exit(1)
+          print('manifest entries present: resources/css/app.css, resources/js/app.js')
+          PY
+
+  pgsql:
+    name: migrations on PostgreSQL (informational)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Never blocks a PR or a release while the production engine is unconfirmed (audit O-04).
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pulse
+          POSTGRES_PASSWORD: pulse
+          POSTGRES_DB: pulse
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pulse"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          tools: composer:v2
+          coverage: none
+          extensions: pdo_pgsql, pgsql, mbstring, intl, bcmath, curl
+
+      - name: Cache Composer dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache/files
+          key: ${{ runner.os }}-php-8.4-composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-php-8.4-composer-
+
+      - name: Prepare environment
+        run: cp .env.example .env
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Every migration on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: "5432"
+          DB_DATABASE: pulse
+          DB_USERNAME: pulse
+          DB_PASSWORD: pulse
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+          BROADCAST_CONNECTION: log
+        run: |
+          php artisan key:generate
+          php artisan migrate --force
+          php artisan migrate:status | tail -5

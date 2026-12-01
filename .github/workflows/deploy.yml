@@ -32,11 +32,15 @@ name: Deploy to Production
 #      is missing. Since R-41 the signed-in layout uses the same built CSS and
 #      JS (no Tailwind CDN), and every page loads the self-hosted fonts from
 #      /fonts (public/fonts).
-#   3. On the host: rollback copy, maintenance mode, code to origin/main,
-#      composer install, production invariants (APP_DEBUG forced false; APP_ENV
-#      forced to production; a warning, not a change, for an http APP_URL), swap
-#      in the new public/build, keep the docroot's build/, fonts/ and images/ in
-#      step (when the docroot is not <app>/public), migrations, caches, back up.
+#   3. On the host: rollback copy of the files; a check that the commit CI tested
+#      is on origin/main (EA-6 O-03; refused before maintenance mode otherwise);
+#      maintenance mode; a database restore point (EA-6 O-02: engine-aware, see
+#      "database restore point" below; a failure brings the site back up and
+#      nothing migrates); code reset to exactly that commit, composer install,
+#      production invariants (APP_DEBUG forced false; APP_ENV forced to
+#      production; a warning, not a change, for an http APP_URL), swap in the new
+#      public/build, keep the docroot's build/, fonts/ and images/ in step (when
+#      the docroot is not <app>/public), migrations, caches, back up.
 #   4. Installs TWO cron lines through the shared crontab block, with its
 #      lock and verified read-back (first run: the account total grows by 2):
 #        schedule:run  every minute; routes/console.php schedules
@@ -52,18 +56,24 @@ name: Deploy to Production
 #                      three tries, 10 s and 30 s backoff) and, open PR #9,
 #                      App\Jobs\SendAnalyticsSnapshot. A retry of a failed job
 #                      waits for the next cron minute at the earliest.
-#   5. Smoke check from the runner, like a browser: / and /login answer 200,
-#      the built CSS answers 200 as CSS, one self-hosted font answers 200 with a
-#      real body, the font link in /login carries the site's own origin (APP_URL
-#      matches), /up answers 200, and a harmless POST /up (a 405) does not
-#      return a debug page.
+#   5. Smoke check from the runner, like a browser (EA-6 O-07): / answers the
+#      landing page and its font link carries the site's own origin (APP_URL
+#      matches); /login answers its form, or with central sign-in a 302 to this
+#      site's own /sso/login (which must answer too); /up answers Laravel's health
+#      page; the built entries answer 200 (the CSS as CSS); one self-hosted font
+#      answers a real woff2; a harmless POST /up (a 405) shows no debug page;
+#      /health/status (heartbeats) is printed, never fatal. A URL that gets the
+#      host's bot-protection page instead of the app is re-checked from the host.
+#   6. A summary on the run page; on failure, a notice that says whether the site
+#      is DOWN (EA-6 O-08). GitHub e-mails the person who started a failed run.
 #
-# A failure after maintenance mode starts LEAVES the site down on purpose, with
+# A failure after maintenance mode starts (except the database restore point,
+# which brings the site back up) LEAVES the site down on purpose, with
 # the rollback copy's name in the log, rather than guessing at an automatic
 # rollback (the Dot.Agents pipeline's rollback fired after failures that never
 # touched the server). Re-run the same workflow once the cause is fixed; it
 # brings the site back up itself. A failure BEFORE maintenance mode (the gate,
-# the build, ssh, the upload, the rollback copy) leaves the live site on the
+# the build, ssh, the upload, the rollback copy, the commit check) leaves the live site on the
 # previous release. A failure in the smoke check means the release is in place
 # but something is wrong: read the log, do not assume the site is healthy.
 #
@@ -90,6 +100,9 @@ on:
       migrate:
         description: 'adopt only: type "migrate" to also run pending migrations (a normal deploy always migrates)'
         required: false
+      skip_db_backup:
+        description: 'type "skip" to migrate WITHOUT the database restore point (only with your own fresh backup in hand)'
+        required: false
 
 concurrency:
   group: pulse-production-deploy
@@ -109,16 +122,27 @@ jobs:
     outputs:
       mode: ${{ steps.in.outputs.mode }}
       migrate: ${{ steps.in.outputs.migrate }}
+      skipbackup: ${{ steps.in.outputs.skipbackup }}
+      sha: ${{ steps.in.outputs.sha }}
     steps:
       - id: in
         env:
           CONFIRM: ${{ github.event.inputs.confirm }}
           MIGRATE_INPUT: ${{ github.event.inputs.migrate }}
+          SKIP_BACKUP_INPUT: ${{ github.event.inputs.skip_db_backup }}
+          RUN_REF: ${{ github.ref }}
+          RUN_SHA: ${{ github.sha }}
           HAVE_HOST: ${{ secrets.DEPLOY_HOST != '' }}
           HAVE_USER: ${{ secrets.DEPLOY_USER != '' }}
           HAVE_KEY: ${{ secrets.DEPLOY_SSH_KEY != '' }}
           HAVE_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS != '' }}
         run: |
+          # EA-6 O-03: production gets exactly the commit the CI gate below tests and the build below builds, and only
+          # from main. A run started from another branch is refused here, before anything is spent.
+          if [ "$RUN_REF" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow from main (it was started from $RUN_REF). Nothing was run."; exit 1
+          fi
+          echo "sha=$RUN_SHA" >> "$GITHUB_OUTPUT"
           case "$CONFIRM" in
             deploy|adopt) ;;
             *) echo '::error::Confirmation input must be exactly "deploy" or "adopt" -- aborting.'; exit 1 ;;
@@ -140,6 +164,7 @@ jobs:
           else
             echo "migrate=no" >> "$GITHUB_OUTPUT"
           fi
+          if [ "$SKIP_BACKUP_INPUT" = "skip" ]; then echo "skipbackup=yes" >> "$GITHUB_OUTPUT"; else echo "skipbackup=no" >> "$GITHUB_OUTPUT"; fi
 
   checks:
     name: CI gate
@@ -228,6 +253,8 @@ jobs:
               DEPLOY_PATH="$APP_PATH" \
               MODE="${{ needs.confirm.outputs.mode }}" \
               MIGRATE="${{ needs.confirm.outputs.migrate }}" \
+              SKIP_DB_BACKUP="${{ needs.confirm.outputs.skipbackup }}" \
+              DEPLOY_SHA="${{ needs.confirm.outputs.sha }}" \
               REPO_URL="$REPO_URL" \
               'bash -s' <<'DEPLOY'
           set -euo pipefail
@@ -246,6 +273,105 @@ jobs:
           chmod 600 "$BACKUP"
           ls -1t "$HOME"/dot-pulse-*.tgz | tail -n +4 | xargs -r rm -f
           echo "== Rollback copy: $BACKUP ($(du -h "$BACKUP" | cut -f1))  [restore: stop writes, tar xzf it over $DEPLOY_PATH]"
+
+          # ---- database restore point (EA-6 O-02), taken right after `artisan down` and BEFORE the code changes or any
+          # migration runs, so no write lands between the copy and the migrations (the scheduler and the cron-started
+          # queue worker do nothing in maintenance mode). It sits next to the rollback copy above, mode 600, the newest
+          # three kept. A failure brings the site straight back up on the release it was serving and stops the run:
+          # nothing migrates without a restore point. Engine-aware, credentials from the host .env, never printed and
+          # never on a command line:
+          #   sqlite         VACUUM INTO through PHP's PDO (consistent even with a WAL; a plain cp of a live file can be
+          #                  torn), then PRAGMA integrity_check and a table count on the copy.
+          #   pgsql          pg_dump --format=custom with a mode-600 PGPASSFILE, then pg_restore --list must list tables.
+          #   mysql/mariadb  mysqldump --single-transaction with a mode-600 defaults file, gzip -t and the dump trailer.
+          # The fleet's nightly encrypted backup (InfoDot backups.yml, ~/bin/dot-backup) stays the primary backup; this
+          # is the release's own restore point. Restore steps: docs/deployment.md, "Rollback".
+          envval() { { grep -E "^$1=" .env || true; } | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"; }
+          db_fail() {
+            rm -f "${DBOUT:-/nonexistent}" "${DBSECRET:-/nonexistent}" "$HOME/.dot-pulse-dbcheck.out"
+            umask "$OLD_UMASK"
+            $PHP artisan up || true
+            echo "::error::No database restore point: $1. The site was brought back up on the release it was serving; nothing was migrated or changed. Fix the cause and run again (or, only with your own fresh backup in hand, re-run with skip_db_backup=skip)."
+            exit 1
+          }
+          db_restore_point() {
+            if [ "$MIGRATE" != "yes" ]; then echo "== Database restore point: not needed (migrations are not run by this takeover)."; return 0; fi
+            if [ "$SKIP_DB_BACKUP" = "yes" ]; then echo "::warning::skip_db_backup=skip: NO database restore point was taken by this run. Make sure you hold your own."; return 0; fi
+            local DBC DBH DBP
+            OLD_UMASK="$(umask)"; umask 077   # every file below (copy, dump, credentials) is created private
+            DBC="$(envval DB_CONNECTION)"; [ -n "$DBC" ] || DBC=pgsql   # config/database.php's default
+            [ -z "$(envval DB_URL)" ] || db_fail "DB_URL is set in .env; this step reads DB_HOST/DB_DATABASE/... only"
+            DBH="$(envval DB_HOST)"; DBP="$(envval DB_PORT)"
+            case "$DBC" in
+              sqlite)
+                local FILE
+                FILE="$(envval DB_DATABASE)"; [ -n "$FILE" ] || FILE="database/database.sqlite"
+                case "$FILE" in /*) ;; *) FILE="$DEPLOY_PATH/$FILE" ;; esac
+                DBOUT="$HOME/dot-pulse-db-$MODE-$STAMP.sqlite"
+                DB_FILE="$FILE" DB_OUT="$DBOUT" $PHP -r '
+                    $src = getenv("DB_FILE"); $out = getenv("DB_OUT");
+                    if (! is_file($src)) { fwrite(STDERR, "no database file at the DB_DATABASE path\n"); exit(1); }
+                    $db = new PDO("sqlite:".$src, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 30]);
+                    $db->exec("PRAGMA busy_timeout = 30000");
+                    $db->exec("VACUUM INTO ".$db->quote($out));
+                    $copy = new PDO("sqlite:".$out, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                    $check = (string) $copy->query("PRAGMA integrity_check")->fetchColumn();
+                    if ($check !== "ok") { fwrite(STDERR, "integrity_check: ".$check."\n"); exit(1); }
+                    $n = (int) $copy->query("SELECT count(*) FROM sqlite_master WHERE type = '\''table'\''")->fetchColumn();
+                    if ($n < 1) { fwrite(STDERR, "the copy has no tables\n"); exit(1); }
+                    echo $n;
+                  ' > "$HOME/.dot-pulse-dbcheck.out" || db_fail "the SQLite copy failed (see above)"
+                DBCHECK="$(cat "$HOME/.dot-pulse-dbcheck.out") tables, integrity_check ok"
+                DBRESTORE="php artisan down; cp it over $FILE; rm -f $FILE-wal $FILE-shm; php artisan up"
+                ;;
+              pgsql)
+                command -v pg_dump > /dev/null && command -v pg_restore > /dev/null || db_fail "pg_dump or pg_restore is not installed for this account"
+                DBOUT="$HOME/dot-pulse-db-$MODE-$STAMP.dump"
+                DBSECRET="$(mktemp "$HOME/.dot-pulse-pgpass.XXXXXX")"
+                # .pgpass: host:port:database:user:password, \ and : escaped with a backslash, * for an unset host or port.
+                pgq() { if [ -z "$1" ]; then printf '*'; else printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/:/\\:/g'; fi; }
+                printf '%s:%s:%s:%s:%s\n' "$(pgq "$DBH")" "$(pgq "$DBP")" "$(pgq "$(envval DB_DATABASE)")" "$(pgq "$(envval DB_USERNAME)")" "$(pgq "$(envval DB_PASSWORD)")" > "$DBSECRET"
+                chmod 600 "$DBSECRET"
+                PGARGS=(--format=custom --no-owner --no-password --file="$DBOUT" --username="$(envval DB_USERNAME)")
+                [ -z "$DBH" ] || PGARGS+=(--host="$DBH")
+                [ -z "$DBP" ] || PGARGS+=(--port="$DBP")
+                PGPASSFILE="$DBSECRET" pg_dump "${PGARGS[@]}" "$(envval DB_DATABASE)" || db_fail "pg_dump failed (see above)"
+                rm -f "$DBSECRET"
+                N="$(pg_restore --list "$DBOUT" 2>/dev/null | grep -v 'TABLE DATA' | grep -c ' TABLE ' || true)"
+                [ "${N:-0}" -gt 0 ] || db_fail "the dump lists no tables (pg_restore --list)"
+                DBCHECK="$N tables listed by pg_restore"
+                DBRESTORE="php artisan down; pg_restore --clean --if-exists --no-owner -d <database> <file>; php artisan up"
+                ;;
+              mysql|mariadb)
+                command -v mysqldump > /dev/null || db_fail "mysqldump is not installed for this account"
+                DBOUT="$HOME/dot-pulse-db-$MODE-$STAMP.sql.gz"
+                DBSECRET="$(mktemp "$HOME/.dot-pulse-my.XXXXXX")"
+                myq() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }
+                {
+                  printf '[client]\nuser=%s\npassword=%s\n' "$(myq "$(envval DB_USERNAME)")" "$(myq "$(envval DB_PASSWORD)")"
+                  [ -z "$DBH" ] || printf 'host=%s\n' "$(myq "$DBH")"
+                  [ -z "$DBP" ] || printf 'port=%s\n' "$DBP"
+                } > "$DBSECRET"
+                chmod 600 "$DBSECRET"
+                mysqldump --defaults-extra-file="$DBSECRET" --single-transaction --quick --routines --no-tablespaces "$(envval DB_DATABASE)" | gzip > "$DBOUT" \
+                  || db_fail "mysqldump failed (see above)"
+                rm -f "$DBSECRET"
+                gzip -t "$DBOUT" || db_fail "the dump is not a valid gzip file"
+                gzip -dc "$DBOUT" | tail -1 | grep -q 'Dump completed' || db_fail "the dump has no 'Dump completed' trailer (it stopped early)"
+                N="$(gzip -dc "$DBOUT" | grep -c '^CREATE TABLE' || true)"
+                [ "${N:-0}" -gt 0 ] || db_fail "the dump has no CREATE TABLE"
+                DBCHECK="$N tables, dump complete"
+                DBRESTORE="php artisan down; gunzip -c <file> | mysql <database>; php artisan up"
+                ;;
+              *) db_fail "DB_CONNECTION=$DBC is not an engine this step knows" ;;
+            esac
+            [ -s "$DBOUT" ] || db_fail "the restore point is empty"
+            chmod 600 "$DBOUT"
+            rm -f "$HOME/.dot-pulse-dbcheck.out"
+            umask "$OLD_UMASK"
+            ls -1t "$HOME"/dot-pulse-db-* 2>/dev/null | tail -n +4 | xargs -r rm -f
+            echo "== Database restore point ($DBC): $DBOUT ($(du -h "$DBOUT" | cut -f1), $DBCHECK)  [restore: $DBRESTORE]"
+          }
 
           # A failure leaves the site exactly as it is -- DOWN if maintenance
           # mode had started -- and says which, with the way back.
@@ -300,15 +426,19 @@ jobs:
             if [ "$MODE" != "adopt" ]; then
               echo "::error::$DEPLOY_PATH is not a git checkout yet. Run drift.yml, read it, then run this workflow once with confirm=adopt."; exit 1
             fi
-            $PHP artisan down --retry=30 || true
             git init -q
             git remote add origin "$REPO_URL"
             git fetch -q origin main
-            git reset -q origin/main
+            # EA-6 O-03: ship exactly the commit CI tested, and only one that is on main. Checked before maintenance
+            # mode, so a refusal leaves the site serving what it serves now.
+            git merge-base --is-ancestor "$DEPLOY_SHA" origin/main 2>/dev/null || { echo "::error::the tested commit ${DEPLOY_SHA:0:7} is not on origin/main. Nothing was changed."; exit 1; }
+            $PHP artisan down --retry=30 || true
+            db_restore_point
+            git reset -q "$DEPLOY_SHA"
             echo "== Tracked files that differ on the host (replaced by main; copies are in the rollback tar):"
             git status --short | grep -v '^??' || echo "   (none)"
             git checkout -q -- .
-            git checkout -q -B main origin/main
+            git checkout -q -B main "$DEPLOY_SHA"
           else
             echo "== Current release: $(git rev-parse --short HEAD)"
             if [ "$MODE" = "adopt" ]; then
@@ -325,10 +455,17 @@ jobs:
               git status --short | grep -v '^??' | head -40 || echo "   (none)"
             fi
             git fetch -q origin main
+            # EA-6 O-03: ship exactly the commit CI tested and the runner built, and only one that is on main. If main
+            # moved on while the gate ran, the tested commit is still deployed (it is an ancestor); a commit that is
+            # not on main is refused here, before maintenance mode, so the site keeps serving the current release.
+            git merge-base --is-ancestor "$DEPLOY_SHA" origin/main 2>/dev/null || { echo "::error::the tested commit ${DEPLOY_SHA:0:7} is not on origin/main. Nothing was changed."; exit 1; }
+            if [ "$(git rev-parse origin/main)" != "$DEPLOY_SHA" ]; then echo "::warning::main moved on to $(git rev-parse --short origin/main) after this run started; deploying the tested ${DEPLOY_SHA:0:7}. Run again to ship the newer commits."; fi
             $PHP artisan down --retry=30 || true
-            git reset --hard origin/main
-            git checkout -q -B main origin/main
+            db_restore_point
+            git reset --hard "$DEPLOY_SHA"
+            git checkout -q -B main "$DEPLOY_SHA"
           fi
+          [ "$(git rev-parse HEAD)" = "$DEPLOY_SHA" ] || { echo "::error::the host is at $(git rev-parse --short HEAD), not the tested ${DEPLOY_SHA:0:7}."; exit 1; }
           echo "== Code: $(git rev-parse --short HEAD)"
 
           # ---- files on the host that main does not have
@@ -436,6 +573,11 @@ jobs:
               for FILE in favicon.svg favicon.ico; do
                 [ -f "public/$FILE" ] && cp -p "public/$FILE" "$DOCROOT/$FILE" && echo "== docroot $FILE refreshed"
               done
+              # EA-6 O-11: the disclosure contact. Only this one file is copied: the docroot's .well-known/ also holds the
+              # AutoSSL challenge files, so it is never replaced, linked or rsynced with --delete.
+              if [ -f public/.well-known/security.txt ] && mkdir -p "$DOCROOT/.well-known" && cp -p public/.well-known/security.txt "$DOCROOT/.well-known/security.txt"; then
+                echo "== docroot .well-known/security.txt refreshed"
+              fi
             fi
           ) || true
 
@@ -585,60 +727,144 @@ jobs:
           rm -f "$OLD" "$NEW" "$CHK" "$ERR"; flock -u 9
           echo "== crontab: $MINE line(s) for $MARK installed, $OTHERS other line(s) preserved"
           CRON
+      # EA-6 O-07: the smoke check. Every answer from the runner is classified as a pass, a failure, or "challenged":
+      # the host's bot protection (Imunify360) answers some GitHub runner requests with its own ~12 KB HTML page and a
+      # 200, whatever the URL, and that says nothing about the release. A challenged URL is never counted as a pass or
+      # a failure here; the next step checks exactly those URLs again from the host itself, and a failure there is red.
+      # Central sign-in (R-54): /login answers 302 to this site's own /sso/login, which is healthy; any other redirect,
+      # or an error on /sso/login, still fails.
       - name: Smoke-check the live site
+        id: smoke
         run: |
           set -uo pipefail
           WORK="$(mktemp -d)"
           FAILED=0
-          for PAGE in "/" "/login" "/up"; do
-            CODE=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$SITE_URL$PAGE" || true)
-            if [ "$CODE" = "200" ]; then echo "200 $SITE_URL$PAGE"; else echo "::error::$SITE_URL$PAGE answered ${CODE:-no response} (expected 200)"; FAILED=1; fi
-          done
-          for ASSET in $(python3 -c "import json; m=json.load(open('public/build/manifest.json')); print(' '.join(sorted({v['file'] for v in m.values() if v.get('isEntry')} | {f for v in m.values() if v.get('isEntry') for f in v.get('css', [])})))"); do
-            CODE=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$SITE_URL/build/$ASSET" || true)
-            if [ "$CODE" = "200" ]; then echo "200 $SITE_URL/build/$ASSET"; else echo "::error::$SITE_URL/build/$ASSET answered ${CODE:-no response} (expected 200): the docroot is not serving the new build"; FAILED=1; fi
-          done
-          # R-41: the Floor's fonts and the built stylesheet must be served by the docroot, not just present in the app folder.
-          # (1) one self-hosted font answers 200 with a real body, not an HTML error page.
-          FONT="public/dot-ui/fonts/roboto/roboto-latin-wght-normal.woff2"
-          if [ ! -f "$FONT" ]; then
-            echo "::error::$FONT is missing from the checkout: the build has no fonts to ship."; FAILED=1
-          else
-            OUT=$(curl -s --max-time 30 -o "$WORK/font.bin" -w '%{http_code} %{content_type}' "$SITE_URL/dot-ui/fonts/roboto/$(basename "$FONT")" || true)
-            SIZE=$(wc -c < "$WORK/font.bin" 2>/dev/null | tr -d ' ')
-            if [ "${OUT%% *}" = "200" ] && [ "${SIZE:-0}" -gt 10000 ] && ! printf '%s' "$OUT" | grep -qi 'text/html'; then
-              echo "200 $SITE_URL/dot-ui/fonts/roboto/$(basename "$FONT") (${SIZE} bytes)"
-            else
-              echo "::error::$SITE_URL/dot-ui/fonts/roboto/$(basename "$FONT") answered '${OUT:-no response}', ${SIZE:-0} bytes (expected 200, a font): the docroot is not serving public/dot-ui."; FAILED=1
-            fi
-          fi
-          # (2) the built stylesheet named by the manifest answers 200 as CSS (the loop above checked the status; this checks the type).
+          CHALLENGED=""
+          # fetch URL [curl args...]: the body in $WORK/b, the headers in $WORK/h, then $CODE and $CTYPE.
+          fetch() {
+            local URL="$1"; shift
+            : > "$WORK/b"; : > "$WORK/h"
+            OUT=$(curl -s --max-time 30 -D "$WORK/h" -o "$WORK/b" -w '%{http_code} %{content_type}' "$@" "$URL" || true)
+            CODE="${OUT%% *}"; CTYPE="${OUT#* }"; [ -n "$CODE" ] || CODE=000
+          }
+          is_html() { head -c 1024 "$WORK/b" | tr -d '[:space:]' | grep -qiE '^(<!doctypehtml|<html)'; }
+          has() { grep -qF -- "$1" "$WORK/b"; }
+          challenged() { echo "challenged $1: a 200 HTML page that is not the app (the host's bot protection); re-checked from the host below"; CHALLENGED="$CHALLENGED $1"; }
+          fail() { echo "::error::$1"; FAILED=1; }
+          MARK='roboto-latin-wght-normal.woff2'   # the font preload every page layout carries (layouts/partials/head)
+
+          # ---- / : the public landing page, and APP_URL (the font preload link is built from it)
+          fetch "$SITE_URL/"
+          if [ "$CODE" = 200 ] && has "$MARK"; then
+            echo "200 $SITE_URL/"
+            PRELOAD="$(grep -o 'href="[^"]*roboto-latin-wght-normal.woff2"' "$WORK/b" | head -1 | sed 's/^href="//; s/"$//')"
+            if [ "$PRELOAD" = "$SITE_URL/dot-ui/fonts/roboto/roboto-latin-wght-normal.woff2" ]; then echo "APP_URL matches $SITE_URL (font preload: $PRELOAD)"
+            else fail "The font link on / is '${PRELOAD:-missing}', not $SITE_URL/dot-ui/fonts/...: APP_URL in the host .env does not match $SITE_URL."; fi
+          elif [ "$CODE" = 200 ] && is_html; then challenged /
+          else fail "$SITE_URL/ answered $CODE (expected 200, the landing page)"; fi
+
+          # ---- /login : the sign-in form (200), or with central sign-in a 302 to this site's own /sso/login
+          fetch "$SITE_URL/login"
+          LOC="$(grep -i '^location:' "$WORK/h" | tail -1 | sed 's/^[Ll]ocation: *//' | tr -d '\r')"
+          case "$LOC" in /*) LOC="$SITE_URL$LOC" ;; esac
+          if [ "$CODE" = 302 ] && [ "${LOC%%\?*}" = "$SITE_URL/sso/login" ]; then
+            fetch "$SITE_URL/sso/login"
+            case "$CODE" in
+              302) echo "302 $SITE_URL/login -> /sso/login -> 302 (to the central sign-in): central sign-in is on" ;;
+              200) if has "$MARK"; then echo "302 $SITE_URL/login -> /sso/login -> 200"; elif is_html; then challenged /sso/login; else fail "$SITE_URL/sso/login answered 200 with something that is not a page"; fi ;;
+              *) fail "$SITE_URL/login redirects to central sign-in, but $SITE_URL/sso/login answered $CODE" ;;
+            esac
+          elif [ "$CODE" = 200 ] && has "$MARK"; then echo "200 $SITE_URL/login (local sign-in form)"
+          elif [ "$CODE" = 200 ] && is_html; then challenged /login
+          elif [ "$CODE" = 302 ]; then fail "$SITE_URL/login redirects to '${LOC:-nowhere}', not to $SITE_URL/sso/login"
+          else fail "$SITE_URL/login answered $CODE (expected 200, or 302 to /sso/login)"; fi
+
+          # ---- /up : Laravel's health page, which also runs a database query (HealthCheckServiceProvider)
+          fetch "$SITE_URL/up"
+          if [ "$CODE" = 200 ] && has 'HTTP request received'; then echo "200 $SITE_URL/up"
+          elif [ "$CODE" = 200 ] && is_html; then challenged /up
+          elif [ "$CODE" = 503 ]; then fail "$SITE_URL/up answered 503: the site is still in maintenance mode"
+          else fail "$SITE_URL/up answered $CODE (expected 200)"; fi
+
+          # ---- the built entry files and their CSS, served by the docroot; the stylesheet as CSS
           CSS="$(python3 -c "import json; m=json.load(open('public/build/manifest.json')); print(m['resources/css/app.css']['file'])")"
-          CTYPE=$(curl -s --max-time 30 -o /dev/null -w '%{content_type}' "$SITE_URL/build/$CSS" || true)
-          if printf '%s' "$CTYPE" | grep -qi 'css'; then echo "css $SITE_URL/build/$CSS ($CTYPE)"; else echo "::error::$SITE_URL/build/$CSS is not served as CSS (content type '${CTYPE:-none}')."; FAILED=1; fi
-          # (3) APP_URL on the host matches the site: the font preload link in /login is built from APP_URL, so a mismatch shows here.
-          curl -s --max-time 30 -o "$WORK/login.html" "$SITE_URL/login" || true
-          PRELOAD="$(grep -o 'href="[^"]*roboto-latin-wght-normal.woff2"' "$WORK/login.html" | head -1 | sed 's/^href="//; s/"$//')"
-          if [ "$PRELOAD" = "$SITE_URL/dot-ui/fonts/roboto/roboto-latin-wght-normal.woff2" ]; then
-            echo "APP_URL matches $SITE_URL (font preload: $PRELOAD)"
+          for ASSET in $(python3 -c "import json; m=json.load(open('public/build/manifest.json')); print(' '.join(sorted({v['file'] for v in m.values() if v.get('isEntry')} | {f for v in m.values() if v.get('isEntry') for f in v.get('css', [])})))"); do
+            fetch "$SITE_URL/build/$ASSET"
+            if [ "$CODE" = 200 ] && ! is_html; then
+              echo "200 $SITE_URL/build/$ASSET ($CTYPE)"
+              if [ "$ASSET" = "$CSS" ] && ! printf '%s' "$CTYPE" | grep -qi css; then fail "$SITE_URL/build/$CSS is not served as CSS (content type '${CTYPE:-none}')"; fi
+            elif [ "$CODE" = 200 ]; then challenged "/build/$ASSET"
+            else fail "$SITE_URL/build/$ASSET answered $CODE (expected 200): the docroot is not serving the new build"; fi
+          done
+
+          # ---- one self-hosted font: 200, a real woff2 body, not an HTML page
+          FONT="public/dot-ui/fonts/roboto/roboto-latin-wght-normal.woff2"
+          if [ ! -f "$FONT" ]; then fail "$FONT is missing from the checkout: the build has no fonts to ship."
           else
-            echo "::error::The font link in /login is '${PRELOAD:-missing}', not $SITE_URL/dot-ui/fonts/...: APP_URL in the host .env does not match $SITE_URL (assets would load from the wrong origin)."; FAILED=1
+            fetch "$SITE_URL/dot-ui/fonts/roboto/$(basename "$FONT")"
+            if [ "$CODE" = 200 ] && [ "$(head -c4 "$WORK/b")" = "wOF2" ]; then echo "200 $SITE_URL/dot-ui/fonts/roboto/$(basename "$FONT") ($(wc -c < "$WORK/b" | tr -d ' ') bytes)"
+            elif [ "$CODE" = 200 ] && is_html; then challenged "/dot-ui/fonts/roboto/$(basename "$FONT")"
+            else fail "$SITE_URL/dot-ui/fonts/roboto/$(basename "$FONT") answered $CODE / '${CTYPE:-none}', not a woff2 font: the docroot is not serving public/dot-ui."; fi
           fi
-          # A GET-only route answering POST is a harmless 405: ~1 KB in
-          # production, an ~840 KB stack-trace page when APP_DEBUG is on.
-          curl -s --max-time 30 -o "$WORK/probe.html" -X POST "$SITE_URL/up" || true
-          if grep -qiE 'vendor/laravel|stack trace' "$WORK/probe.html"; then
-            echo "::error::POST $SITE_URL/up answered with a debug error page: APP_DEBUG is still on."; FAILED=1
-          else
-            echo "No debug page on POST $SITE_URL/up ($(wc -c < "$WORK/probe.html" | tr -d ' ') bytes)"
-          fi
+
+          # ---- no debug page: a GET-only route answering POST is a harmless 405, ~1 KB in production, an ~840 KB
+          # stack-trace page when APP_DEBUG is on.
+          fetch "$SITE_URL/up" -X POST
+          if grep -qiE 'vendor/laravel|stack trace' "$WORK/b"; then fail "POST $SITE_URL/up answered with a debug error page: APP_DEBUG is still on."
+          else echo "No debug page on POST $SITE_URL/up ($CODE, $(wc -c < "$WORK/b" | tr -d ' ') bytes)"; fi
+
+          # ---- the disclosure contact (EA-6 O-11), a warning only
+          fetch "$SITE_URL/.well-known/security.txt"
+          if [ "$CODE" = 200 ] && has 'Contact: mailto:'; then echo "200 $SITE_URL/.well-known/security.txt"
+          elif [ "$CODE" = 200 ] && is_html; then echo "security.txt: the bot-protection page; not checked"
+          else echo "::warning::$SITE_URL/.well-known/security.txt answered $CODE, not the disclosure contact."; fi
+
+          # ---- heartbeats (EA-6 O-05), information only: the scheduler and the worker do nothing while the site is in
+          # maintenance mode, so right after a release their ages can be minutes old. The answer holds numbers only.
+          fetch "$SITE_URL/health/status"
+          if printf '%s' "$CTYPE" | grep -qi json; then echo "health/status ($CODE): $(head -c 400 "$WORK/b")"
+            [ "$CODE" = 200 ] || echo "::warning::/health/status says degraded ($CODE). Expected for a few minutes after a release; if it stays so, the scheduler or the queue worker is not running (server-logs.yml shows the cron logs)."
+          else echo "health/status: $CODE, not JSON (bot protection or an older release); not checked"; fi
+
           rm -rf "$WORK"
+          echo "challenged=${CHALLENGED# }" >> "$GITHUB_OUTPUT"
           [ "$FAILED" -eq 0 ] || { echo "::error::Smoke check failed: the deploy is NOT healthy."; exit 1; }
-          echo "== Smoke check passed."
+          if [ -n "$CHALLENGED" ]; then echo "== Smoke check: no failure from the runner; $(printf '%s' "$CHALLENGED" | wc -w | tr -d ' ') URL(s) got the bot-protection page and are checked from the host next."
+          else echo "== Smoke check passed."; fi
+
+      - name: Re-check challenged URLs from the host
+        if: ${{ steps.smoke.outputs.challenged != '' }}
+        run: |
+          echo "::warning::The host's bot protection answered the runner for:${{ steps.smoke.outputs.challenged }}. Checking them from the host itself."
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+              "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+              SITE_URL="$SITE_URL" \
+              PATHS="${{ steps.smoke.outputs.challenged }}" \
+              'bash -s' <<'HOSTCHECK'
+          set -uo pipefail
+          B="$(mktemp)"; H="$(mktemp)"; BAD=0
+          for P in $PATHS; do
+            CODE=$(curl -s --max-time 30 -D "$H" -o "$B" -w '%{http_code}' "$SITE_URL$P" || true)
+            LOC="$(grep -i '^location:' "$H" | tail -1 | sed 's/^[Ll]ocation: *//' | tr -d '\r')"
+            HTML=0; head -c 1024 "$B" | tr -d '[:space:]' | grep -qiE '^(<!doctypehtml|<html)' && HTML=1
+            case "$P" in
+              /|/sso/login) { [ "$CODE" = 200 ] && grep -qF roboto-latin-wght-normal.woff2 "$B"; } || { [ "$P" = /sso/login ] && [ "$CODE" = 302 ]; } ;;
+              /login) { [ "$CODE" = 200 ] && grep -qF roboto-latin-wght-normal.woff2 "$B"; } || { [ "$CODE" = 302 ] && case "$LOC" in "$SITE_URL/sso/login"*|/sso/login*) true ;; *) false ;; esac; } ;;
+              /up) [ "$CODE" = 200 ] && grep -qF 'HTTP request received' "$B" ;;
+              *) [ "$CODE" = 200 ] && [ "$HTML" = 0 ] ;;
+            esac
+            if [ $? -eq 0 ]; then echo "host: $CODE $P ok"; else echo "::error::from the host, $SITE_URL$P answered $CODE$([ "$HTML" = 1 ] && echo ' (an HTML page)'), which is not the healthy answer"; BAD=1; fi
+          done
+          rm -f "$B" "$H"
+          [ "$BAD" -eq 0 ] || { echo "::error::Smoke check failed from the host: the deploy is NOT healthy (or the host is challenged too: check from a browser)."; exit 1; }
+          echo "== Smoke check passed (challenged URLs confirmed from the host)."
+          HOSTCHECK
 
       # Public probe, from the runner, after `artisan up` and the smoke check: the application folder
       # (~/<host>/<key>/, key = last segment of APP_PATH) must not answer over HTTP. Only status codes are
-      # logged and nothing is read. 200 = served = red run; 301/302/403/404 are fine. It runs after the site
+      # logged and nothing is printed from a body. 200 = served = red run; 301/302/403/404 are fine. None of these
+      # paths is a web page, so a 200 that is an HTML page (and not a directory listing) is the host's bot-protection
+      # page (same rule as Dot.Files): recorded as unverified with a warning, not as exposed. It runs after the site
       # is back up, so it can only turn the run red, never leave the site down. Same path list as
       # tools/probe-exposure.sh in InfoDot (kept inline: no cross-repo dependency).
       - name: Probe the application folder from outside
@@ -647,10 +873,65 @@ jobs:
           if [ -z "${APP_PATH:-}" ] || [ -z "${SITE_URL:-}" ]; then echo "::error::APP_PATH or SITE_URL is not set; cannot probe the application folder."; exit 1; fi
           KEY="$(basename "$APP_PATH")"
           sleep 5   # the web server re-reads .htaccess lazily
-          BAD=0
+          BAD=0; CHALLENGED=0
+          BODY="$(mktemp)"
           for P in .env .env.bak-secrets artisan composer.json composer.lock database/database.sqlite storage/logs/laravel.log vendor/autoload.php phpunit.xml; do
-            CODE=$(curl -s -o /dev/null -m 15 -w '%{http_code}' "$SITE_URL/$KEY/$P" || true)
-            if [ "$CODE" = "200" ]; then echo "::error::$KEY/$P answered 200: the application folder is readable over HTTP"; BAD=1; else echo "$KEY/$P $CODE"; fi
+            CODE=$(curl -s -o "$BODY" -m 15 -w '%{http_code}' "$SITE_URL/$KEY/$P" || true)
+            if [ "$CODE" = "200" ]; then
+              if grep -qiE 'Index of /|Directory listing for' "$BODY"; then echo "::error::$KEY/$P answered 200 with a directory listing"; BAD=1
+              elif head -c 512 "$BODY" | tr -d '[:space:]' | grep -qiE '^(<!doctypehtml|<html)'; then echo "200 $KEY/$P (an HTML page, not the file: the bot-protection page)"; CHALLENGED=$((CHALLENGED + 1))
+              else echo "::error::$KEY/$P answered 200: the application folder is readable over HTTP"; BAD=1; fi
+            else echo "$KEY/$P ${CODE:-000}"; fi
           done
+          rm -f "$BODY"
+          [ "$CHALLENGED" -eq 0 ] || echo "::warning::$CHALLENGED path(s) got the host's bot-protection page instead of an answer; check them from a normal client (they should answer 403 or 404)."
           [ "$BAD" = 0 ] || { echo "::error::An application-folder path is served over HTTP. Put 'Require all denied' in the app folder's .htaccess (app-folder-guard.yml in InfoDot) and re-run."; exit 1; }
-          echo "== Application folder not readable over HTTP."
+          echo "== Application folder not readable over HTTP ($CHALLENGED path(s) behind the bot-protection page)."
+
+      - name: Release summary
+        if: ${{ success() }}
+        run: |
+          {
+            echo "### Dot.Pulse released"
+            echo ""
+            echo "- Commit: \`${{ needs.confirm.outputs.sha }}\` (the one CI tested)"
+            echo "- Mode: ${{ needs.confirm.outputs.mode }}, migrations: ${{ needs.confirm.outputs.migrate }}"
+            echo "- Site: $SITE_URL (smoke check green; bot-protection answers, if any, confirmed from the host)"
+            echo "- Restore points: the rollback copy and the database copy named in the \"Deploy the code\" log"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # EA-6 O-08: a failed release says loudly, in the log and on the run's summary page, whether the site is DOWN.
+      # GitHub e-mails the person who started a failed run, so this is the alert; no extra secret or service is used.
+      - name: Failure notice
+        if: ${{ failure() }}
+        run: |
+          set -uo pipefail
+          STATE="unknown (the host could not be asked)"
+          if [ -n "${APP_PATH:-}" ] && [ -f ~/.ssh/deploy_key ]; then
+            ANSWER="$(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+                "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" DEPLOY_PATH="$APP_PATH" 'bash -s' <<'STATE'
+          cd "$DEPLOY_PATH" 2>/dev/null || { echo "no-folder"; exit 0; }
+          if [ -f storage/framework/down ]; then echo "down"; else echo "up"; fi
+          printf 'commit %s\n' "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+          ls -1t "$HOME"/dot-pulse-*.tgz 2>/dev/null | head -1 | sed 's#^.*/#rollback #'
+          ls -1t "$HOME"/dot-pulse-db-* 2>/dev/null | head -1 | sed 's#^.*/#database #'
+          STATE
+            )" || ANSWER=""
+            case "$(printf '%s\n' "$ANSWER" | head -1)" in
+              down) STATE="DOWN: in maintenance mode, left so on purpose" ;;
+              up) STATE="up (serving the release named below)" ;;
+            esac
+          fi
+          if [ "${STATE%%:*}" = "DOWN" ]; then
+            echo "::error::Deploy FAILED and the site is DOWN (maintenance mode, on purpose). Read the ::error:: lines above, fix the cause and run this workflow again; it brings the site back up itself. Or restore the rollback copy and run php artisan up (docs/deployment.md, Rollback)."
+          else
+            echo "::error::Deploy FAILED. Site state: $STATE. Read the ::error:: lines above before running again."
+          fi
+          {
+            echo "### Dot.Pulse release FAILED"
+            echo ""
+            echo "- Site: **$STATE**"
+            printf '%s\n' "$ANSWER" | sed -n '2,$p' | sed 's/^/- /'
+            echo "- Commit this run was releasing: \`${{ needs.confirm.outputs.sha }}\`"
+            echo "- Next: read the \`::error::\` lines in the log; docs/deployment.md has \"Rollback\" and \"Reading the log\"."
+          } >> "$GITHUB_STEP_SUMMARY"
