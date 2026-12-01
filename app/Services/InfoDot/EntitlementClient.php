@@ -35,7 +35,7 @@ class EntitlementClient
     }
 
     /**
-     * @return array{entitled: bool, status: string, available: bool, message: ?string, features: array<string, array{state: string, message: ?string}>}|null null when InfoDot gave no clear answer and none is remembered
+     * @return array{entitled: bool, status: string, available: bool, message: ?string, features: array<string, array{state: string, message: ?string}>, is_core?: ?bool}|null null when InfoDot gave no clear answer and none is remembered
      */
     public function forCompany(string $uuid): ?array
     {
@@ -79,7 +79,7 @@ class EntitlementClient
     }
 
     /**
-     * @return array{entitled: bool, status: string, available: bool, message: ?string, features: array<string, array{state: string, message: ?string}>}|string the answer, or why there is none
+     * @return array{entitled: bool, status: string, available: bool, message: ?string, features: array<string, array{state: string, message: ?string}>, is_core: ?bool}|string the answer, or why there is none
      */
     private function ask(string $uuid): array|string
     {
@@ -125,6 +125,8 @@ class EntitlementClient
                     'available' => ($row['available'] ?? true) !== false,
                     'message' => $this->text($row['message'] ?? null),
                     'features' => $this->features($row['features'] ?? null),
+                    // Whether the platform is core (a personal workspace may use it). Null from an InfoDot that does not say.
+                    'is_core' => is_bool($row['is_core'] ?? null) ? $row['is_core'] : null,
                 ];
             }
         }

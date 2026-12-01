@@ -183,13 +183,16 @@ class ProfileService
         $anonymous = $p->discoverability === 'anonymous' && ! $self;
         $limited = $anonymous || $viewer === null;
 
+        // M-02: text the moderation gate held (or has not cleared) is shown to its author only.
+        $heldText = ! $self && in_array($p->moderation, ['held', 'pending'], true);
+
         $band = SignalIndexer::experienceBand($p->experience_years);
         $discoverable = $p->isDiscoverable();
 
         $card = [
             'anonymous' => $anonymous,
             'kind' => $p->kind,
-            'headline' => $limited ? $this->publicLine($p->headline, $p) : $p->headline,
+            'headline' => $heldText ? null : ($limited ? $this->publicLine($p->headline, $p) : $p->headline),
             'skills' => array_values((array) $p->skills),
             'experience_band' => $band,
             'region' => $this->regionName($p, $limited),
@@ -210,10 +213,10 @@ class ProfileService
             'user_id' => $user->id,
             'name' => $user->name,
             'avatar_url' => $p->avatar_media_id ? app(MediaService::class)->url($p->avatar_media_id, 'thumb') : null,
-            'bio' => $p->bio,
+            'bio' => $heldText ? null : $p->bio,
             'place' => $p->show_place || $self ? $p->place?->name : null,
             'interests' => array_values((array) $p->interests),
-            'achievements' => array_values((array) $p->achievements),
+            'achievements' => $heldText ? [] : array_values((array) $p->achievements),
             'work_history' => ($self || $p->discoverability === 'open') ? $this->workHistoryFor((array) $p->work_history, $self) : [],
             'discoverability' => $self ? $p->discoverability : null,
         ];

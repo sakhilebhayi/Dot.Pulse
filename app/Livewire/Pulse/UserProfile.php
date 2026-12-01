@@ -6,6 +6,7 @@ use App\Models\PulsePost;
 use App\Models\PulseProfile;
 use App\Models\User;
 use App\Services\Pulse\Entities\ProfileService;
+use App\Services\Pulse\Lines\BlockService;
 use App\Services\Pulse\Lines\ContactGate;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\View\View;
@@ -34,6 +35,11 @@ class UserProfile extends Component
         $mode = PulseProfile::query()->where('user_id', $profileUser->id)->value('discoverability');
 
         if ($mode === 'anonymous' && auth()->id() !== $profileUser->id) {
+            abort(404);
+        }
+
+        // A-01: blocking hides both ways; the page does not exist for the other person.
+        if (auth()->check() && auth()->id() !== $profileUser->id && BlockService::blocked(auth()->user(), $profileUser)) {
             abort(404);
         }
     }

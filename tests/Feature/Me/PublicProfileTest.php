@@ -123,15 +123,15 @@ class PublicProfileTest extends MeTestCase
         Livewire::actingAs($viewer)->test(UserProfile::class, ['profileUser' => $context])->assertDontSeeLivewire('pulse.knock-sheet')->assertSee('start from something of theirs');
     }
 
+    /** EA-1 A-01: blocking hides both ways, so the page is a plain 404 (the same as an unknown id): no knock, no reason. */
     public function test_a_blocked_person_gets_no_knock_and_is_not_told_why(): void
     {
         $viewer = $this->member();
         $target = $this->named(['contact_policy' => 'anyone']);
         app(BlockService::class)->block($target, $viewer);
 
-        Livewire::actingAs($viewer)->test(UserProfile::class, ['profileUser' => $target])
-            ->assertDontSeeLivewire('pulse.knock-sheet')
-            ->assertDontSee('blocked')->assertSee('cannot be contacted right now');
+        $this->actingAs($viewer)->get('/u/'.$target->id)->assertNotFound()->assertDontSee('blocked');
+        $this->actingAs($target)->get('/u/'.$viewer->id)->assertNotFound();
     }
 
     public function test_own_page_has_no_knock_follow_or_report_and_offers_edit(): void

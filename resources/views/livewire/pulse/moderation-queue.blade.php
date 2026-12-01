@@ -1,6 +1,6 @@
 @php
     $tabs = [
-        'held' => ['label' => 'Posts', 'count' => $this->heldPosts->count()],
+        'held' => ['label' => 'Posts and comments', 'count' => $this->heldPosts->count() + $this->heldComments->count()],
         'listings' => ['label' => 'Listings', 'count' => $platform ? $this->listings->count() : 0],
         'reports' => ['label' => 'Reports', 'count' => $this->reportCount],
         'lines' => ['label' => 'Messages and reviews', 'count' => $platform ? $this->lineCount : 0],
@@ -20,14 +20,15 @@
 
     {{-- ------------------------------------------------------------ Posts --}}
     @if ($tab === 'held')
-        @if ($this->heldPosts->isEmpty())
-            <x-pulse.empty title="Nothing waiting for review" text="Posts the rules are unsure about land here. Right now there are none." />
+        @if ($this->heldPosts->isEmpty() && $this->heldComments->isEmpty())
+            <x-pulse.empty title="Nothing waiting for review" text="Posts and comments the rules are unsure about land here. Right now there are none." />
         @endif
 
         @foreach ($this->heldPosts as $post)
             @php
                 $status = $post->enrichment?->moderation_status;
                 $badge = match (true) {
+                    $post->status === 'pending' => ['Automatic check did not finish', 'warn'],
                     $status === 'rejected' => ['AI recommended reject', 'bad'],
                     $status === 'flagged' => ['AI flagged for review', 'warn'],
                     default => ['Automated review unavailable', 'neutral'],
@@ -71,6 +72,41 @@
                     <div class="pk-cluster">
                         <x-pulse.button size="sm" wire:click="approve({{ $post->id }})">Approve</x-pulse.button>
                         <x-pulse.button variant="danger" size="sm" wire:click="promptReject({{ $post->id }})">Reject</x-pulse.button>
+                    </div>
+                @endif
+            </article>
+        @endforeach
+
+        @foreach ($this->heldComments as $comment)
+            <article class="pk-card mq-item" wire:key="held-comment-{{ $comment->id }}">
+                <header class="mq-item__head">
+                    <div class="mq-item__who">
+                        <x-pulse.kind-word :kind="$comment->parent_id ? 'Reply' : 'Comment'" />
+                        <span class="mq-item__by">by {{ $comment->author?->name ?? 'a former member' }}</span>
+                        <span class="pk-muted">{{ $comment->post?->community?->name ?? 'No community' }}@if ($comment->post?->community?->isPrivate()) (private)@endif</span>
+                    </div>
+                    <x-pulse.pill tone="warn">Held by the rules</x-pulse.pill>
+                </header>
+
+                @if ($comment->post?->title)<p class="pk-muted">On: {{ $comment->post->title }}</p>@endif
+                <p class="mq-item__body">{{ $comment->body }}</p>
+
+                @if ($this->commentReasons[$comment->id] ?? null)
+                    <div class="mq-meta"><p>Why it is here: {{ $this->commentReasons[$comment->id] }}</p></div>
+                @endif
+
+                @if ($rejectingCommentId === $comment->id)
+                    <div class="mq-form">
+                        <x-pulse.field :id="'reject-comment-'.$comment->id" name="rejectReason" label="Reason for rejecting" hint="Kept in the moderation log. The author is told it was removed." wire:model="rejectReason" />
+                        <div class="pk-cluster">
+                            <x-pulse.button variant="danger" size="sm" wire:click="confirmRejectComment({{ $comment->id }})">Confirm reject</x-pulse.button>
+                            <x-pulse.button variant="quiet" size="sm" wire:click="cancelRejectComment">Cancel</x-pulse.button>
+                        </div>
+                    </div>
+                @else
+                    <div class="pk-cluster">
+                        <x-pulse.button size="sm" wire:click="approveComment({{ $comment->id }})">Approve</x-pulse.button>
+                        <x-pulse.button variant="danger" size="sm" wire:click="promptRejectComment({{ $comment->id }})">Reject</x-pulse.button>
                     </div>
                 @endif
             </article>

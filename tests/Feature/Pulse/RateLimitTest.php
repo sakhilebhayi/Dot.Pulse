@@ -21,7 +21,7 @@ class RateLimitTest extends TestCase
     public function test_the_default_limits_are_the_ones_the_owner_asked_for(): void
     {
         $this->assertSame(
-            ['post' => 20, 'comment' => 30, 'react' => 60, 'report' => 10, 'join_request' => 10],
+            ['post' => 20, 'comment' => 30, 'react' => 60, 'report' => 10, 'join_request' => 10, 'follow' => 20],
             config('pulse.rate_limits'),
         );
     }

@@ -22,8 +22,8 @@ class PulseProfile extends Model
 
     protected $fillable = [
         'user_id', 'headline', 'bio', 'avatar_url', 'cover_url', 'location',
-        'website', 'skills', 'expertise_tags', 'role', 'community_points',
-        'solutions_accepted', 'is_verified',
+        'website', 'skills', 'expertise_tags', 'community_points',
+        'solutions_accepted',
         'kind', 'discoverability', 'open_to', 'place_id', 'reach', 'show_place', 'experience_years',
         'languages', 'interests', 'achievements', 'work_history', 'contact_policy', 'onboarded_at',
         'age_confirmed_at', 'avatar_media_id', 'moderation',
@@ -117,6 +117,11 @@ class PulseProfile extends Model
 
         if ($viewer !== null && $viewer->id === $person->id) {
             return filled($profile->headline) ? $profile->headline : null;
+        }
+
+        // M-02: a headline the moderation gate held is the author's own until a moderator clears it.
+        if (in_array($profile->moderation, ['held', 'pending'], true)) {
+            return null;
         }
 
         return $profile->discoverability === 'open' && $profile->isAdultConfirmed() && filled($profile->headline) ? $profile->headline : null;

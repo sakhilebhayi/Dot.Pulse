@@ -224,7 +224,7 @@ class CentralSignInRolloutTest extends BusinessTestCase
     {
         $this->on();
         $mod = User::factory()->withPersonalTeam()->create(['email' => 'mod@example.test', 'email_verified_at' => now()]);
-        PulseProfile::create(['user_id' => $mod->id, 'role' => 'moderator', 'community_points' => 7]);
+        PulseProfile::forceCreate(['user_id' => $mod->id, 'role' => 'moderator', 'community_points' => 7]);
 
         $this->signInVia(['sub' => 'infodot-uuid-12', 'email' => 'mod@example.test', 'role' => 'admin', 'roles' => ['admin']]);
 

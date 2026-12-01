@@ -46,6 +46,7 @@ class ProvisionUserFromInfoDot
         $name = trim((string) ($identity['user']['name'] ?? '')) ?: Str::before($email, '@');
 
         if ($uuid !== null && ($linked = User::query()->where('infodot_user_uuid', $uuid)->first())) {
+            $this->syncEmail($linked, $email);
             $this->ensureProfile($linked);
 
             return $linked;
@@ -105,6 +106,28 @@ class ProvisionUserFromInfoDot
 
             return $user;
         });
+    }
+
+    /**
+     * S-01: InfoDot owns the email address. A linked account takes the verified address InfoDot vouches for at each
+     * sign-in, so the address this app matches invitations on is always the one InfoDot proved. When another local
+     * account already holds that address nothing is changed (no account is ever taken over); the conflict is logged.
+     */
+    public function syncEmail(User $user, string $email): void
+    {
+        $email = Str::lower(trim($email));
+
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false || Str::lower((string) $user->email) === $email) {
+            return;
+        }
+
+        if (User::query()->whereRaw('lower(email) = ?', [$email])->whereKeyNot($user->id)->exists()) {
+            Log::warning('InfoDot email not synced: another local account holds that address.', ['user_id' => $user->id]);
+
+            return;
+        }
+
+        $user->forceFill(['email' => $email, 'email_verified_at' => now()])->save();
     }
 
     /** Same defaults as the dashboard route and the profile form; an existing row (and its role) is left alone. */

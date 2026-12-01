@@ -115,6 +115,8 @@ them with the rows and exits 1 on drift; without `--dry-run` it repairs them.
 
 - Direct messages, polls, media, events and the marketplace have tables but no
   code, so they have no privacy rules yet.
-- Comments are not run through the automated check (only posts are).
+- Comments and replies (new and edited) go through the same deterministic rules as posts (`LocalRules` via
+  `ContentGate`), not the AI pass. A held comment is hidden from everyone and waits in the moderation queue
+  (`App\Services\CommentModeration`).
 - Private means hidden from other users, not encrypted at rest.
 - SSO (`/auth/ecosystem`) is unchanged by this work.

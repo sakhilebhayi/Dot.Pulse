@@ -94,6 +94,10 @@
             <p class="pk-muted">Comments open once this post is live.</p>
         @endcan
 
+        @if ($commentNotice)
+            <p class="pk-muted" role="status">{{ $commentNotice }}</p>
+        @endif
+
         @if($this->comments->isEmpty())
             <p class="pk-muted lg-none">No comments yet. Start the conversation.</p>
         @else
@@ -126,6 +130,10 @@
                     </div>
                 @endforeach
             </div>
+
+            @if ($this->hasMoreComments)
+                <div><x-pulse.button variant="quiet" size="sm" wire:click="showMoreComments">Show more comments</x-pulse.button></div>
+            @endif
         @endif
     </section>
 </div>

@@ -6,7 +6,9 @@ use App\Events\CommentPosted;
 use App\Jobs\ModeratePost;
 use App\Models\PulseComment;
 use App\Models\PulsePost;
+use App\Services\CommentModeration;
 use App\Services\ModerationActions;
+use App\Services\Pulse\Lines\BlockService;
 use App\Support\PulseThrottle;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -48,6 +50,17 @@ class PostShow extends Component
 
     public string $removeReason = '';
 
+    /** Tells the author their comment waits for a moderator (M-01). */
+    public ?string $commentNotice = null;
+
+    /** How many top-level comments are shown; "Show more" raises it (P-03). */
+    public int $commentLimit = self::COMMENT_PAGE;
+
+    public const COMMENT_PAGE = 50;
+
+    /** Replies shown under one comment at most. */
+    public const REPLY_CAP = 50;
+
     public function mount(PulsePost $post): void
     {
         // A post the viewer cannot see does not exist as far as they know:
@@ -67,10 +80,22 @@ class PostShow extends Component
     #[Computed]
     public function comments(): Collection
     {
+        // A-01: neither side of a block sees the other's comments or replies.
+        $hidden = auth()->check() ? BlockService::hiddenUserIds(auth()->user()) : [];
+
         $comments = $this->post->comments()
-            ->with(['author.pulseProfile', 'replies.author.pulseProfile'])
-            ->oldest()
+            ->when($hidden !== [], fn ($q) => $q->whereNotIn('user_id', $hidden))
+            ->with([
+                'author.pulseProfile',
+                'replies' => fn ($q) => $q->when($hidden !== [], fn ($r) => $r->whereNotIn('user_id', $hidden))->limit(self::REPLY_CAP),
+                'replies.author.pulseProfile',
+            ])
+            ->reorder()->oldest()->orderBy('id')
+            ->limit($this->commentLimit + 1)
             ->get();
+
+        $this->hasMoreComments = $comments->count() > $this->commentLimit;
+        $comments = $comments->take($this->commentLimit)->values();
 
         // The policy walks comment -> post; hand it the post we already have.
         foreach ($comments as $comment) {
@@ -81,6 +106,15 @@ class PostShow extends Component
         }
 
         return $comments;
+    }
+
+    /** Set by comments(): there are more top-level comments than shown. */
+    public bool $hasMoreComments = false;
+
+    public function showMoreComments(): void
+    {
+        $this->commentLimit = min($this->commentLimit + self::COMMENT_PAGE, 1000);
+        unset($this->comments);
     }
 
     /**
@@ -99,21 +133,45 @@ class PostShow extends Component
         Gate::authorize('comment', $this->post);
         PulseThrottle::hit('comment');
         $this->validate(['newCommentBody' => 'required|string|min:1|max:5000']);
+        $hold = $this->moderation()->mustHold(auth()->user(), $this->newCommentBody, 'newCommentBody');
 
-        $comment = DB::transaction(function () {
+        $comment = DB::transaction(function () use ($hold) {
             $comment = $this->post->comments()->create([
                 'user_id' => auth()->id(),
                 'body' => $this->newCommentBody,
             ]);
-            PulsePost::whereKey($this->post->id)->increment('comments_count');
+
+            if ($hold) {
+                $this->moderation()->hold($comment);
+            } else {
+                PulsePost::whereKey($this->post->id)->increment('comments_count');
+            }
 
             return $comment;
         });
 
         $this->post->refresh();
-        $this->broadcastSafely(fn () => CommentPosted::dispatch($comment));
+        $this->afterWrite($comment, $hold);
         $this->reset('newCommentBody');
         unset($this->comments);
+    }
+
+    private function moderation(): CommentModeration
+    {
+        return app(CommentModeration::class);
+    }
+
+    /** A public comment goes out live; a held one stays quiet and the author is told why it is not showing. */
+    private function afterWrite(PulseComment $comment, bool $held): void
+    {
+        if ($held) {
+            $this->commentNotice = 'Your comment is waiting for a moderator. It appears here once it has been checked.';
+
+            return;
+        }
+
+        $this->commentNotice = null;
+        $this->broadcastSafely(fn () => CommentPosted::dispatch($comment));
     }
 
     public function startReply(int $commentId): void
@@ -136,20 +194,26 @@ class PostShow extends Component
         $this->validate(['replyBody' => 'required|string|min:1|max:5000']);
 
         $parent = $this->findComment($parentId);
+        $hold = $this->moderation()->mustHold(auth()->user(), $this->replyBody, 'replyBody');
 
-        $reply = DB::transaction(function () use ($parent) {
+        $reply = DB::transaction(function () use ($parent, $hold) {
             $reply = $parent->replies()->create([
                 'pulse_post_id' => $this->post->id,
                 'user_id' => auth()->id(),
                 'body' => $this->replyBody,
             ]);
-            PulsePost::whereKey($this->post->id)->increment('comments_count');
+
+            if ($hold) {
+                $this->moderation()->hold($reply);
+            } else {
+                PulsePost::whereKey($this->post->id)->increment('comments_count');
+            }
 
             return $reply;
         });
 
         $this->post->refresh();
-        $this->broadcastSafely(fn () => CommentPosted::dispatch($reply));
+        $this->afterWrite($reply, $hold);
         $this->cancelReply();
         unset($this->comments);
     }
@@ -159,6 +223,9 @@ class PostShow extends Component
     {
         $comment = PulseComment::where('pulse_post_id', $this->post->id)->find($commentId);
         abort_if($comment === null, 404);
+
+        // A-01: a comment by someone on the other side of a block does not exist for this viewer.
+        abort_if(auth()->check() && $comment->user_id !== auth()->id() && $comment->author && BlockService::blocked(auth()->user(), $comment->author), 404);
         $comment->setRelation('post', $this->post);
 
         return $comment;
@@ -269,7 +336,23 @@ class PostShow extends Component
             Gate::authorize('update', $comment);
             $this->validate(['editBody' => 'required|string|min:1|max:5000']);
 
-            $comment->update(['body' => $this->editBody, 'edited_at' => now()]);
+            if ($this->editBody !== $comment->body) {
+                // New words get the same check as a new comment, otherwise editing would be a way around it (M-01).
+                $hold = $this->moderation()->mustHold(auth()->user(), $this->editBody, 'editBody', $comment);
+
+                DB::transaction(function () use ($comment, $hold) {
+                    $comment->update(['body' => $this->editBody, 'edited_at' => now()]);
+
+                    if ($hold) {
+                        $this->moderation()->hold($comment, 'The automatic rules held this edited comment for a person to check.');
+                    }
+                });
+
+                if ($hold) {
+                    $this->post->refresh();
+                    $this->commentNotice = 'Your edited comment is waiting for a moderator. It appears here again once it has been checked.';
+                }
+            }
         } elseif ($this->editingPost) {
             Gate::authorize('update', $this->post);
             $this->validate([

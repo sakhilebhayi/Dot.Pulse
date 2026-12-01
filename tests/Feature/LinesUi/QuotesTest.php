@@ -421,4 +421,17 @@ class QuotesTest extends TestCase
         $report = Blade::render('<livewire:pulse.lines.report subject-type="conversation" :subject-id="'.$line->id.'" />');
         $this->assertStringContainsString('Report', $report);
     }
+
+    /** S-06: a page id typed into the client-writable pick never reveals the name of a page the person may not see. */
+    public function test_a_tampered_pick_does_not_reveal_the_name_of_a_hidden_page(): void
+    {
+        $user = $this->person();
+        $need = $this->need($user);
+        [$page] = $this->provider('Secret Draft Plumbing');
+        $page->forceFill(['moderation' => 'held'])->save();
+
+        Livewire::actingAs($user)->test(QuoteRequest::class, ['needId' => $need->id])->call('openSheet')
+            ->set('selected', [$page->id])
+            ->assertDontSee('Secret Draft Plumbing');
+    }
 }

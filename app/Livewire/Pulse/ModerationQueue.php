@@ -6,6 +6,7 @@ use App\Models\PulseComment;
 use App\Models\PulseConversation;
 use App\Models\PulseEntity;
 use App\Models\PulseMessage;
+use App\Models\PulseModerationLog;
 use App\Models\PulseNeed;
 use App\Models\PulseOffer;
 use App\Models\PulsePost;
@@ -14,6 +15,8 @@ use App\Models\PulseReview;
 use App\Models\PulseRole;
 use App\Models\PulseSignal;
 use App\Models\User;
+use App\Services\AiModerationService;
+use App\Services\CommentModeration;
 use App\Services\ModerationActions;
 use App\Services\Pulse\Operator\ModerationDesk;
 use App\Services\Pulse\Operator\ReportedSubject;
@@ -104,16 +107,59 @@ class ModerationQueue extends Component
 
     // -- Counts for the tabs ----------------------------------------------------------------------------------
 
+    /** At most this many held posts and held comments are listed at once (P-03); deciding one brings up the next. */
+    public const LIST_CAP = 100;
+
+    /** A post still "pending" after this long lost its moderation job; it is shown to moderators (M-04). */
+    public const STALE_PENDING_MINUTES = 15;
+
+    /**
+     * Posts held for review, plus posts whose automatic check never finished (still "pending" after
+     * STALE_PENDING_MINUTES: the job was lost and pulse:sweep-pending is paused), so nothing waits invisibly.
+     */
     #[Computed]
     public function heldPosts(): Collection
     {
         $moderator = $this->moderator();
 
-        return PulsePost::where('status', 'flagged')
+        return PulsePost::query()
+            ->where(fn ($q) => $q->where('status', 'flagged')
+                ->orWhere(fn ($w) => $w->where('status', 'pending')->where('updated_at', '<', now()->subMinutes(self::STALE_PENDING_MINUTES))))
             ->when(! $moderator->isPlatformModerator(), fn ($q) => $q->whereIn('community_id', $moderator->managedCommunityIds()))
             ->with(['enrichment', 'author', 'community'])
-            ->latest()
+            ->oldest()
+            ->limit(self::LIST_CAP)
             ->get();
+    }
+
+    /** Comments and replies the automatic rules held (M-01), in this moderator's scope, oldest first. */
+    #[Computed]
+    public function heldComments(): Collection
+    {
+        $moderator = $this->moderator();
+
+        return app(CommentModeration::class)->heldQuery()
+            ->when(! $moderator->isPlatformModerator(), fn ($q) => $q->whereIn('pulse_post_id', PulsePost::query()->select('id')->whereIn('community_id', $moderator->managedCommunityIds())))
+            ->with(['author', 'post.community'])
+            ->oldest('pulse_comments.id')
+            ->limit(self::LIST_CAP)
+            ->get();
+    }
+
+    /** The rules' reason for each held comment, by comment id. @return array<int, ?string> */
+    #[Computed]
+    public function commentReasons(): array
+    {
+        $ids = $this->heldComments->modelKeys();
+
+        if ($ids === []) {
+            return [];
+        }
+
+        return PulseModerationLog::query()
+            ->where('target_type', PulseComment::class)->whereIn('target_id', $ids)->where('action', CommentModeration::HOLD)
+            ->orderBy('id')->get(['target_id', 'rationale'])
+            ->mapWithKeys(fn ($l) => [(int) $l->target_id => $l->rationale])->all();
     }
 
     /** Why each held post is here, by post id: the rules' flags, re-run now. @return array<int, list<array<string, string>>> */
@@ -248,7 +294,11 @@ class ModerationQueue extends Component
         }
     }
 
-    /** A flagged post this moderator is allowed to act on, else 403; gone or decided, null. */
+    /**
+     * A flagged post this moderator is allowed to act on, else 403; gone or decided, null. A post stuck in "pending"
+     * past STALE_PENDING_MINUTES is first handed to human review (what pulse:sweep-pending would have done), so the
+     * moderator's decision goes through the same path as any held post (M-04).
+     */
     private function heldPost(int $postId): ?PulsePost
     {
         $post = PulsePost::with('community')->find($postId);
@@ -259,7 +309,72 @@ class ModerationQueue extends Component
 
         Gate::authorize('moderate', $post);
 
+        if ($post->status === 'pending' && $post->updated_at?->lt(now()->subMinutes(self::STALE_PENDING_MINUTES))) {
+            app(AiModerationService::class)->holdForHumanReview($post, 'the automatic check did not finish');
+        }
+
         return $post->status === 'flagged' ? $post : null;
+    }
+
+    // -- Held comments (M-01) ------------------------------------------------------------------------------------
+
+    /** The held comment being rejected. */
+    public ?int $rejectingCommentId = null;
+
+    public function approveComment(int $commentId): void
+    {
+        $comment = $this->heldComment($commentId);
+
+        if ($comment && app(CommentModeration::class)->approve($comment, $this->moderator())) {
+            $this->notice = 'Comment approved. It is public now.';
+            unset($this->heldComments, $this->commentReasons);
+        }
+    }
+
+    public function promptRejectComment(int $commentId): void
+    {
+        $this->heldComment($commentId);
+
+        $this->rejectingCommentId = $commentId;
+        $this->rejectReason = '';
+    }
+
+    public function cancelRejectComment(): void
+    {
+        $this->rejectingCommentId = null;
+        $this->rejectReason = '';
+    }
+
+    public function confirmRejectComment(int $commentId): void
+    {
+        $comment = $this->heldComment($commentId);
+
+        if (trim($this->rejectReason) === '') {
+            $this->addError('rejectReason', 'Say why. It is kept in the moderation log.');
+
+            return;
+        }
+
+        if ($comment && app(CommentModeration::class)->reject($comment, $this->moderator(), $this->rejectReason)) {
+            $this->rejectingCommentId = null;
+            $this->rejectReason = '';
+            $this->notice = 'Comment rejected. It stays hidden.';
+            unset($this->heldComments, $this->commentReasons);
+        }
+    }
+
+    /** A held comment this moderator answers for, else 403; gone or decided, null. */
+    private function heldComment(int $commentId): ?PulseComment
+    {
+        $comment = PulseComment::withTrashed()->with('post.community')->find($commentId);
+
+        if ($comment === null || $comment->post === null) {
+            return null;
+        }
+
+        Gate::authorize('moderate', $comment->post);
+
+        return app(CommentModeration::class)->isHeld($comment) ? $comment : null;
     }
 
     // -- Held listings ----------------------------------------------------------------------------------------

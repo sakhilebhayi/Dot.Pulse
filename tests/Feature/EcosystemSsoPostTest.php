@@ -18,7 +18,7 @@ class EcosystemSsoPostTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** InfoDot's launch page, as the browser reports it: InfoDot's host when this app is told it, else this app's parent domain. */
+    /** InfoDot's launch page, as the browser reports it: InfoDot's host when this app is told it, else this app's own host. */
     private function fromInfodot(): array
     {
         $infodot = parse_url((string) config('ecosystem.infodot.redeem_url', ''), PHP_URL_HOST);
@@ -27,10 +27,7 @@ class EcosystemSsoPostTest extends TestCase
             return ['Origin' => 'https://'.$infodot];
         }
 
-        $host = (string) parse_url((string) config('app.url'), PHP_URL_HOST);
-        $parent = str_contains($host, '.') ? substr($host, strpos($host, '.') + 1) : $host;
-
-        return ['Origin' => 'https://'.$parent];
+        return ['Origin' => 'https://'.parse_url((string) config('app.url'), PHP_URL_HOST)];
     }
 
     /**
@@ -161,6 +158,22 @@ class EcosystemSsoPostTest extends TestCase
         $this->assertGuest();
 
         $this->post('/auth/ecosystem', ['token' => $this->token($user)], ['Origin' => 'https://infodot.co.za'])->assertRedirect();
+        $this->assertAuthenticatedAs($user);
+    }
+
+    /** S-04: with InfoDot's address unset, a sibling subdomain (or the bare parent) is not trusted, only this app's own host. */
+    public function test_when_infodot_is_unset_a_sibling_subdomain_is_refused(): void
+    {
+        config(['ecosystem.infodot.redeem_url' => '', 'app.url' => 'https://pulse.infodot.co.za']);
+        $user = User::factory()->create();
+
+        foreach (['https://evil.infodot.co.za', 'https://infodot.co.za'] as $origin) {
+            $this->post('https://pulse.infodot.co.za/auth/ecosystem', ['token' => $this->token($user)], ['Origin' => $origin])
+                ->assertStatus(303)->assertRedirect('/login');
+            $this->assertGuest();
+        }
+
+        $this->post('https://pulse.infodot.co.za/auth/ecosystem', ['token' => $this->token($user)], ['Origin' => 'https://pulse.infodot.co.za'])->assertRedirect();
         $this->assertAuthenticatedAs($user);
     }
 }

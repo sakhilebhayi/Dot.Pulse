@@ -148,13 +148,11 @@ return [
         ...(env('ALLOW_REGISTRATION', false) ? [Features::registration()] : []),
         Features::resetPasswords(),
         // Features::emailVerification(),
+        // The name and photo only: InfoDot owns the email address (S-01, see UpdateUserProfileInformation).
         Features::updateProfileInformation(),
         Features::updatePasswords(),
-        Features::twoFactorAuthentication([
-            'confirm' => true,
-            'confirmPassword' => true,
-            // 'window' => 0,
-        ]),
+        // No local two-factor (S-05): sign-in goes through InfoDot, whose own two-factor applies, and a sign-in through
+        // InfoDot never met a local challenge anyway. The users table keeps its two_factor columns (data only).
     ],
 
 ];

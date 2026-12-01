@@ -72,7 +72,8 @@ Route::middleware([
 
     Route::get('/posts/{post}', fn (PulsePost $post) => view('pulse.post-show', ['post' => $post]))->name('posts.show');
 
-    Route::get('/u/{profileUser}', fn (User $profileUser) => view('pulse.user-profile', ['profileUser' => $profileUser]))->name('users.show');
+    // A-05: ids are sequential, so walking them is throttled (non-sequential handles are a later change).
+    Route::get('/u/{profileUser}', fn (User $profileUser) => view('pulse.user-profile', ['profileUser' => $profileUser]))->middleware('throttle:60,1')->name('users.show');
 
     Route::get('/c/{community:slug}', fn (Community $community) => view('pulse.community-show', ['community' => $community]))->name('communities.show');
 });

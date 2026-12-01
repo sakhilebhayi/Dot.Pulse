@@ -70,7 +70,7 @@ class EnsureCompanyEntitled
         }
 
         if ($team->personal_team || blank($team->infodot_team_uuid)) {
-            if (! $request->hasSession() || $request->session()->get(self::PERSONAL) !== false) {
+            if (! $request->hasSession() || $this->personalAllowed($request)) {
                 return $next($request);
             }
 
@@ -99,8 +99,25 @@ class EnsureCompanyEntitled
             $team->name,
             $user->allTeams()->reject(fn ($other) => $other->id === $team->id
                 // A personal workspace the rule refuses is not a place to switch to.
-                || ($request->hasSession() && $request->session()->get(self::PERSONAL) === false && ($other->personal_team || blank($other->infodot_team_uuid)))),
+                || ($request->hasSession() && ! $this->personalAllowed($request) && ($other->personal_team || blank($other->infodot_team_uuid)))),
         ));
+    }
+
+    /**
+     * What sign-in remembered about the personal workspace. A legacy (/auth/ecosystem) or local session with nothing
+     * remembered carries on, as before. A session opened through InfoDot's OpenID Connect provider always has the
+     * decision (App\Actions\Ecosystem\ApplyEntitlementAtSignIn); one without it predates that, and fails closed (S-02):
+     * signing in again records the decision.
+     */
+    private function personalAllowed(Request $request): bool
+    {
+        $session = $request->session();
+
+        if ($session->has(self::PERSONAL)) {
+            return $session->get(self::PERSONAL) !== false;
+        }
+
+        return ! $session->has('dotsso.session');
     }
 
     /** The privacy page's Livewire methods that belong to export and erasure (and their step-up code), nothing else. */

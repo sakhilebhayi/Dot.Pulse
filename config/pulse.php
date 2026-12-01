@@ -24,6 +24,8 @@ return [
         'react' => (int) env('PULSE_LIMIT_REACT', 60),
         'report' => (int) env('PULSE_LIMIT_REPORT', 10),
         'join_request' => (int) env('PULSE_LIMIT_JOIN_REQUEST', 10),
+        // A-02: follow and unfollow, together.
+        'follow' => (int) env('PULSE_LIMIT_FOLLOW', 20),
     ],
 
     /*
@@ -47,6 +49,9 @@ return [
     |
     */
     'join_request_cooldown_days' => (int) env('PULSE_JOIN_REQUEST_COOLDOWN_DAYS', 7),
+
+    // A-03: after cancelling a request, the same person waits this long before asking that community again.
+    'join_request_cancel_cooldown_minutes' => (int) env('PULSE_JOIN_REQUEST_CANCEL_COOLDOWN_MINUTES', 60),
 
     // --- entities ---
     // Business pages, offers, roles, needs, media (agent D1). Every number is a ceiling, not a target.

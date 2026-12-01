@@ -12,6 +12,7 @@ use App\Services\Pulse\Lines\LineException;
 use App\Services\Pulse\Lines\QuoteService;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -197,7 +198,9 @@ class QuoteRequest extends Component
         return view('livewire.pulse.lines.quote-request', [
             'candidates' => $this->open && ! $this->sent ? $this->candidates() : collect(),
             'fixed' => $fixed ? PulseEntity::query()->find($fixed) : null,
-            'chosen' => PulseEntity::query()->whereIn('id', $this->selected)->get(['id', 'name'])->keyBy('id'),
+            // $selected is client-writable: only name a page this person may see (S-06). Sending is gated separately.
+            'chosen' => PulseEntity::query()->whereIn('id', collect($this->selected)->map(fn ($id) => (int) $id)->take(50)->all())->get()
+                ->filter(fn (PulseEntity $e) => Gate::allows('view', $e))->keyBy('id'),
             'cap' => QuoteService::MAX_PROVIDERS,
             'left' => $budget->remaining(auth()->user()),
         ]);
