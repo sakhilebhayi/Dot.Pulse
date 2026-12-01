@@ -5,8 +5,6 @@ namespace App\Livewire\Pulse\Lines;
 use App\Livewire\Pulse\Lines\Concerns\AnswersRequests;
 use App\Models\PulseConversation;
 use App\Models\PulseEntity;
-use App\Models\PulseEntityMember;
-use App\Services\Pulse\Lines\Access;
 use App\Services\Pulse\Lines\LineService;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
@@ -68,7 +66,7 @@ class Inbox extends Component
         $scope = $this->meOnly ? 'none' : $this->entityId;
 
         foreach (['requests', 'open', 'sent', 'closed'] as $tab) {
-            $has = $lines->inbox($user, array_filter(['entity_id' => $scope]) + ['tab' => $tab, 'per_page' => 1])->total() > 0;
+            $has = $lines->inbox($user, array_filter(['entity_id' => $scope]) + ['pages' => $this->pageIds(), 'tab' => $tab, 'per_page' => 1])->total() > 0;
 
             if ($has) {
                 return $tab;
@@ -165,11 +163,20 @@ class Inbox extends Component
         $this->page = max(1, $this->page);
     }
 
+    /** @var list<int>|null the pages the person answers for, looked up once per request (a private property is never sent to the browser) */
+    private ?array $pageIds = null;
+
+    /** @return list<int> */
+    private function pageIds(): array
+    {
+        return $this->pageIds ??= PulseConversation::responderEntityIds(auth()->user());
+    }
+
     /** @return Collection<int, PulseEntity> pages the person answers for, keyed by id */
     private function answersFor()
     {
         return once(function () {
-            $ids = PulseEntityMember::query()->where('user_id', auth()->id())->whereIn('role', Access::RESPONDER_ROLES)->pluck('entity_id');
+            $ids = $this->pageIds();
 
             return PulseEntity::query()->whereIn('id', $ids)->orderBy('name')->get(['id', 'name', 'slug'])->keyBy('id');
         });
@@ -183,12 +190,12 @@ class Inbox extends Component
 
         // The service paginates from the request's page number; a Livewire update has none, so say which page this is.
         request()->merge(['page' => $this->page]);
-        $paginator = $lines->inbox($user, $base + ['tab' => $this->tab, 'per_page' => 20]);
+        $paginator = $lines->inbox($user, $base + ['tab' => $this->tab, 'per_page' => 20, 'pages' => $this->pageIds()]);
 
         $items = $paginator->getCollection();
 
-        $pending = $lines->inbox($user, array_filter(['entity_id' => $scope]) + ['tab' => 'requests', 'per_page' => 1])->total();
-        $fresh = $lines->inbox($user, array_filter(['entity_id' => $scope]) + ['tab' => 'open', 'unread' => true, 'per_page' => 1])->total();
+        $pending = $lines->inbox($user, array_filter(['entity_id' => $scope]) + ['pages' => $this->pageIds(), 'tab' => 'requests', 'per_page' => 1])->total();
+        $fresh = $lines->inbox($user, array_filter(['entity_id' => $scope]) + ['pages' => $this->pageIds(), 'tab' => 'open', 'unread' => true, 'per_page' => 1])->total();
 
         return view('livewire.pulse.lines.inbox', [
             'lines' => $items,

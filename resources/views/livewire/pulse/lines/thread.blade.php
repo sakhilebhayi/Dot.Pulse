@@ -135,6 +135,17 @@
     @endif
 
     <section class="ln-messages" aria-label="Messages" aria-live="polite">
+        @if ($hasEarlier)
+            {{-- Earlier messages join above; the message that was first on screen stays where the reader left it. --}}
+            <div class="ln-earlier">
+                <button type="button" class="ln-linkbtn ln-earlier__btn" wire:loading.attr="disabled" wire:target="loadEarlier"
+                        x-on:click="const anchor = $root.querySelector('.ln-messages [data-msg]'); const top = anchor ? anchor.getBoundingClientRect().top : 0;
+                                    $wire.loadEarlier().then(() => $nextTick(() => { if (anchor && anchor.isConnected) window.scrollBy({ top: anchor.getBoundingClientRect().top - top, behavior: 'instant' }); }))">
+                    <span wire:loading.remove wire:target="loadEarlier">Earlier messages</span>
+                    <span wire:loading wire:target="loadEarlier">Loading earlier messages</span>
+                </button>
+            </div>
+        @endif
         @php $day = null; @endphp
         @forelse ($messages as $m)
             @php $thisDay = $m['created_at']?->format('Y-m-d'); @endphp
@@ -142,7 +153,7 @@
                 @php $day = $thisDay; @endphp
                 <h2 class="ln-day">{{ $m['created_at']?->isToday() ? 'Today' : ($m['created_at']?->isYesterday() ? 'Yesterday' : Words::date($m['created_at'])) }}</h2>
             @endif
-            <div wire:key="m-{{ $m['id'] }}" @if ($loop->last) data-latest @endif>
+            <div wire:key="m-{{ $m['id'] }}" data-msg @if ($loop->last) data-latest @endif>
                 @include('livewire.pulse.lines.partials.message', ['m' => $m, 'viewerSide' => $side, 'quotes' => $quotes, 'canDecide' => $canDecide, 'canReport' => $canReport, 'closedReason' => $line['closed_reason'] ?? null])
             </div>
         @empty

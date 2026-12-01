@@ -80,21 +80,59 @@ class LinePresenter
     }
 
     /**
+     * The messages of a line, oldest first, the way the thread shows them.
+     *
+     *   - no cursor: the newest `$limit` messages (a long line opens on what was said last, never on its first 200);
+     *   - `$afterId`: what arrived after that message, oldest first, at most `$limit`;
+     *   - `$fromId`: every message from that id on (the window a thread has open, which grows as new messages arrive).
+     *
      * @return list<array<string, mixed>>
      */
-    public function thread(User $viewer, PulseConversation $c, ?int $afterId = null, int $limit = 200): array
+    public function thread(User $viewer, PulseConversation $c, ?int $afterId = null, int $limit = 200, ?int $fromId = null): array
     {
         $side = Access::side($viewer, $c);
 
-        $messages = PulseMessage::query()
+        $query = PulseMessage::query()
             ->where('pulse_conversation_id', $c->id)
-            ->when(! $c->identity_hidden, fn ($q) => $q->with('author:id,name'))
-            ->when($afterId, fn ($q) => $q->where('id', '>', $afterId))
-            ->orderBy('id')
-            ->limit($limit)
-            ->get();
+            ->when(! $c->identity_hidden, fn ($q) => $q->with('author:id,name'));
+
+        if ($afterId !== null) {
+            $messages = $query->where('id', '>', $afterId)->orderBy('id')->limit($limit)->get();
+        } elseif ($fromId !== null) {
+            $messages = $query->where('id', '>=', $fromId)->orderBy('id')->get();
+        } else {
+            $messages = $query->orderByDesc('id')->limit($limit)->get()->reverse();
+        }
 
         return $messages->map(fn (PulseMessage $m) => $this->message($viewer, $c, $m, $side))->values()->all();
+    }
+
+    /**
+     * Where a window of `$limit` messages starts: the id of the oldest of the newest `$limit` messages before `$beforeId`
+     * (or of the whole line, when `$beforeId` is null). 0 when that window reaches back to the line's first message.
+     */
+    public function windowStart(PulseConversation $c, int $limit, ?int $beforeId = null): int
+    {
+        $id = PulseMessage::query()
+            ->where('pulse_conversation_id', $c->id)
+            ->when($beforeId !== null, fn ($q) => $q->where('id', '<', $beforeId))
+            ->orderByDesc('id')->offset(max(0, $limit - 1))->limit(1)
+            ->value('id');
+
+        if ($id === null) {
+            return 0;
+        }
+
+        // The window is exactly full: it starts at the line's first message only if nothing is older.
+        $older = PulseMessage::query()->where('pulse_conversation_id', $c->id)->where('id', '<', $id)->exists();
+
+        return $older ? (int) $id : 0;
+    }
+
+    /** Whether the viewer's side has something it has not read. Cheap: reads only the columns already on the line. */
+    public function isUnread(User $viewer, PulseConversation $c): bool
+    {
+        return $this->unread($c, Access::side($viewer, $c));
     }
 
     /** @return array<string, mixed> */

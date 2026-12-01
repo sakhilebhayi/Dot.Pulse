@@ -31,6 +31,9 @@ class Privacy extends Component
 {
     public const PHRASE = 'erase my data';
 
+    /** The most blocks (people, pages) and mutes each list shows: the newest first, with the total said in words. */
+    public const LIST_CAP = 100;
+
     public string $confirmation = '';
 
     /** The emailed code, when the step needs one (StepUp::codeRequired). */
@@ -203,26 +206,48 @@ class Privacy extends Component
         return app(ConsentLedger::class)->entries($user);
     }
 
-    /** @return array{people: Collection, pages: Collection} */
+    /** @return array{people: Collection, pages: Collection, total: int} the newest LIST_CAP of each, and how many there are */
     public function blocks(): array
     {
         $me = auth()->id();
+        $people = PulseBlock::query()->where('blocker_id', $me);
+        $pages = PulseEntityBlock::query()->where('user_id', $me)->where('side', PulseEntityBlock::BY_USER);
+
+        $peopleRows = (clone $people)->with('blocked:id,name')->latest('id')->limit(self::LIST_CAP)->get();
+        $anonymous = $this->anonymousAmong($peopleRows->pluck('blocked_id'));
 
         return [
-            'people' => PulseBlock::query()->where('blocker_id', $me)->with('blocked:id,name')->latest('id')->get()
-                ->map(fn ($b) => ['id' => $b->blocked_id, 'label' => $this->personLabel($b->blocked_id, $b->blocked?->name)]),
-            'pages' => PulseEntityBlock::query()->where('user_id', $me)->where('side', PulseEntityBlock::BY_USER)->with('entity:id,name')->latest('id')->get(),
+            'people' => $peopleRows->map(fn ($b) => ['id' => $b->blocked_id, 'label' => $this->personLabel($b->blocked_id, $b->blocked?->name, $anonymous)]),
+            'pages' => (clone $pages)->with('entity:id,name')->latest('id')->limit(self::LIST_CAP)->get(),
+            'total' => $people->count() + $pages->count(),
         ];
+    }
+
+    public function mutedTotal(): int
+    {
+        return app(MuteService::class)->count(auth()->user());
     }
 
     /** @return list<array{kind: string, target: string, label: string}> */
     public function mutes(): array
     {
-        return app(MuteService::class)->all(auth()->user())->map(function ($m) {
+        $mutes = app(MuteService::class)->all(auth()->user(), self::LIST_CAP);
+
+        // Names in three queries for the whole list, not two per row.
+        $userIds = $mutes->where('kind', 'user')->pluck('target')->filter(fn ($t) => is_numeric($t))->map(fn ($t) => (int) $t)->values();
+        $names = $userIds->isEmpty() ? collect() : User::query()->whereIn('id', $userIds)->pluck('name', 'id');
+        $anonymous = $this->anonymousAmong($userIds);
+        $entityTargets = $mutes->where('kind', 'entity')->pluck('target');
+        $pages = $entityTargets->isEmpty() ? collect() : PulseEntity::query()
+            ->where(fn ($q) => $q->whereIn('id', $entityTargets->filter(fn ($t) => is_numeric($t))->map(fn ($t) => (int) $t)->values())
+                ->orWhereIn('slug', $entityTargets->reject(fn ($t) => is_numeric($t))->values()))
+            ->get(['id', 'slug', 'name']);
+
+        return $mutes->map(function ($m) use ($names, $anonymous, $pages) {
             $label = match ($m->kind) {
                 'topic' => Taxonomy::label($m->target),
-                'user' => is_numeric($m->target) ? $this->personLabel((int) $m->target, User::query()->whereKey((int) $m->target)->value('name')) : $m->target,
-                'entity' => (is_numeric($m->target) ? PulseEntity::query()->whereKey((int) $m->target)->value('name') : PulseEntity::query()->where('slug', $m->target)->value('name')) ?? $m->target,
+                'user' => is_numeric($m->target) ? $this->personLabel((int) $m->target, $names[(int) $m->target] ?? null, $anonymous) : $m->target,
+                'entity' => (is_numeric($m->target) ? $pages->firstWhere('id', (int) $m->target)?->name : $pages->firstWhere('slug', $m->target)?->name) ?? $m->target,
                 default => $m->target,
             };
 
@@ -230,12 +255,26 @@ class Privacy extends Component
         })->all();
     }
 
-    /** A person who is anonymous to employers is never named here, not even to the person who blocked them. */
-    private function personLabel(int $id, ?string $name): string
+    /**
+     * A person who is anonymous to employers is never named here, not even to the person who blocked them.
+     *
+     * @param  list<int>  $anonymous  the anonymous ones among the people on the list (anonymousAmong)
+     */
+    private function personLabel(int $id, ?string $name, array $anonymous): string
     {
-        $anonymous = PulseProfile::query()->where('user_id', $id)->where('discoverability', 'anonymous')->exists();
+        return in_array($id, $anonymous, true) ? 'An anonymous professional' : ($name ?: 'A person');
+    }
 
-        return $anonymous ? 'An anonymous professional' : ($name ?: 'A person');
+    /**
+     * @param  iterable<int|string>  $ids
+     * @return list<int>
+     */
+    private function anonymousAmong(iterable $ids): array
+    {
+        $ids = collect($ids)->map(fn ($id) => (int) $id)->unique()->values();
+
+        return $ids->isEmpty() ? [] : PulseProfile::query()->whereIn('user_id', $ids)->where('discoverability', 'anonymous')
+            ->pluck('user_id')->map(fn ($id) => (int) $id)->all();
     }
 
     public function render(): View

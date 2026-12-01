@@ -38,10 +38,15 @@ return [
             'database' => env('DB_DATABASE', database_path('database.sqlite')),
             'prefix' => '',
             'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
-            'busy_timeout' => null,
-            'journal_mode' => null,
-            'synchronous' => null,
-            'transaction_mode' => 'DEFERRED',
+            // Concurrency on a file database (O-04): wait up to 5 s for the write lock instead of failing with
+            // "database is locked"; WAL so readers never block the writer; NORMAL sync is safe under WAL; IMMEDIATE takes
+            // the write lock at BEGIN, so two transactions that read then write cannot both upgrade and lose one write
+            // (DEFERRED did). Keep transactions short: IMMEDIATE holds the lock for the whole transaction. Proven by
+            // tests/Concurrency/sqlite_concurrency.php. Only the sqlite connection reads these: no effect on pgsql.
+            'busy_timeout' => (int) env('DB_BUSY_TIMEOUT', 5000),
+            'journal_mode' => env('DB_JOURNAL_MODE', 'wal'),
+            'synchronous' => env('DB_SYNCHRONOUS', 'normal'),
+            'transaction_mode' => env('DB_TRANSACTION_MODE', 'IMMEDIATE'),
         ],
 
         'mysql' => [

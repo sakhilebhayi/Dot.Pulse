@@ -184,10 +184,14 @@ class PulseConversation extends Model
             ->whereNotNull('outcome_initiator_at')->whereNotNull('outcome_recipient_at');
     }
 
-    /** Lines a user may see: their own, plus the lines of every page they answer for. */
-    public function scopeVisibleTo(Builder $query, User $user): Builder
+    /**
+     * Lines a user may see: their own, plus the lines of every page they answer for.
+     *
+     * @param  list<int>|null  $entityIds  the pages the user answers for, when the caller already has them
+     */
+    public function scopeVisibleTo(Builder $query, User $user, ?array $entityIds = null): Builder
     {
-        $entityIds = self::responderEntityIds($user);
+        $entityIds ??= self::responderEntityIds($user);
 
         return $query->where(function (Builder $q) use ($user, $entityIds) {
             $q->where('initiator_id', $user->id)

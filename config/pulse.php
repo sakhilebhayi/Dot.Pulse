@@ -124,6 +124,8 @@ return [
         'request_expiry_days' => 14,        // an unanswered request closes as expired and the sender is told
         'redeclined_cooldown_days' => 30,   // after "not now", the same ask waits this long
         'message_max' => 2000,
+        // A thread opens on its newest messages; "Earlier messages" adds this many more each time.
+        'thread_window' => 200,
         'review_max' => 1000,
         'review_window_days' => 60,         // how long after a confirmed result a review can be written
         'quote_max_validity_days' => 90,

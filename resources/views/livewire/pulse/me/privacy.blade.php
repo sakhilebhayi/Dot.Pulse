@@ -2,7 +2,9 @@
     $ledger = $this->ledger();
     $blocks = $this->blocks();
     $mutes = $this->mutes();
-    $blockedCount = $blocks['people']->count() + $blocks['pages']->count();
+    $blockedCount = $blocks['total'];
+    $blockedShown = $blocks['people']->count() + $blocks['pages']->count();
+    $mutedCount = count($mutes) === 0 ? 0 : $this->mutedTotal();
 @endphp
 <div class="me-stack">
     @if ($problem)<p role="alert" class="pk-field__error"><x-pulse.icon name="alert" :size="16" /><span>{{ $problem }}</span></p>@endif
@@ -52,6 +54,9 @@
                     <li wire:key="be-{{ $b->entity_id }}"><div class="pk-row"><div class="pk-row__main"><div class="pk-row__title">{{ $b->entity?->name ?? 'A business page' }}</div><div class="pk-row__meta">Business page</div></div><div class="pk-row__end"><x-pulse.button variant="quiet" size="sm" wire:click="unblockEntity({{ $b->entity_id }})" type="button">Unblock</x-pulse.button></div></div></li>
                 @endforeach
             </ul>
+            @if ($blockedCount > $blockedShown)
+                <p class="pk-muted">Showing the {{ $blockedShown }} most recent of {{ $blockedCount }}. Unblock some to see the rest.</p>
+            @endif
         @endif
     </section>
 
@@ -66,6 +71,9 @@
                     <li wire:key="mute-{{ $m['kind'] }}-{{ $m['target'] }}"><div class="pk-row"><div class="pk-row__main"><div class="pk-row__title">{{ $m['label'] }}</div><div class="pk-row__meta">{{ ['topic' => 'Topic', 'entity' => 'Business page', 'user' => 'Person'][$m['kind']] ?? $m['kind'] }}</div></div><div class="pk-row__end"><button type="button" class="pk-btn pk-btn--quiet pk-btn--sm" wire:click="unmute(@js($m['kind']), @js($m['target']))">Unmute</button></div></div></li>
                 @endforeach
             </ul>
+            @if ($mutedCount > count($mutes))
+                <p class="pk-muted">Showing {{ count($mutes) }} of {{ $mutedCount }}. Unmute some to see the rest.</p>
+            @endif
         @endif
     </section>
 
