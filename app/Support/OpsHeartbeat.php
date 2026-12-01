@@ -61,7 +61,7 @@ final class OpsHeartbeat
      * Numbers only: ages in seconds (null when never seen), the failed-job count (null when it cannot be read) and
      * the overall verdict. Nothing here names a host, a path, a job payload or an exception.
      *
-     * @return array{status: string, checks: array<string, string>, scheduler_heartbeat_age_seconds: ?int, queue_heartbeat_age_seconds: ?int, failed_jobs: ?int}
+     * @return array{status: string, checks: array<string, string>, scheduler_heartbeat_age_seconds: ?int, queue_heartbeat_age_seconds: ?int, failed_jobs: ?int, failed_jobs_last_24h: ?int}
      */
     public static function status(): array
     {
@@ -89,6 +89,8 @@ final class OpsHeartbeat
             'scheduler_heartbeat_age_seconds' => $schedulerAge,
             'queue_heartbeat_age_seconds' => $queueAge,
             'failed_jobs' => $failed,
+            // EA-3 E-05: recent failures, so a watchdog can tell a new problem from an old backlog.
+            'failed_jobs_last_24h' => QueueHealth::failedSince(24),
         ];
     }
 

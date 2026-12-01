@@ -180,6 +180,16 @@ return [
     'digest' => [
         'max_items' => 6,
         'grace_hours' => 10,
+        // EA-3 (E-02): while `pulse:match` is paused, the digest run recomputes the matches of the people it is about to
+        // write to (the same Matcher, so the same eligibility, consent, mute and block checks). Bounded per run, and
+        // skipped for anyone a digest run refreshed in the last `refresh_fresh_minutes`.
+        'refresh_matches' => (bool) env('PULSE_DIGEST_REFRESH_MATCHES', true),
+        'refresh_max_people' => (int) env('PULSE_DIGEST_REFRESH_MAX', 300),
+        'refresh_budget_seconds' => (int) env('PULSE_DIGEST_REFRESH_BUDGET', 120),
+        'refresh_fresh_minutes' => 180,
+        // EA-3 (E-04): for people whose email is daily or weekly, unread Lines and outcome notifications ride in the
+        // digest (they are never emailed as they happen). At most this many are listed.
+        'max_waiting' => 8,
     ],
 
     // --- security (R-41 security pass) ---

@@ -99,7 +99,7 @@ class DigestSender
 
         // The next digest carries only what was published after this one.
         DB::table('pulse_notification_prefs')->where('id', $prefs->id)->update(['last_digest_at' => now()]);
-        Audit::record($u, 'pulse.digest.sent', null, ['items' => $digest['count']]);
+        Audit::record($u, 'pulse.digest.sent', null, ['items' => $digest['count'], 'waiting' => count($digest['waiting'] ?? [])]);
 
         return true;
     }
