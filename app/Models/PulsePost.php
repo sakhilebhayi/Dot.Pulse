@@ -111,6 +111,12 @@ class PulsePost extends Model
      */
     public function scopeVisibleTo(Builder $query, ?User $user): Builder
     {
+        // A-01: blocking hides both ways, so neither person's posts reach the other's feed, profile or community view.
+        if ($user !== null) {
+            $query->whereNotIn($query->qualifyColumn('user_id'), fn ($sub) => $sub->select('blocked_id')->from('pulse_blocks')->where('blocker_id', $user->id))
+                ->whereNotIn($query->qualifyColumn('user_id'), fn ($sub) => $sub->select('blocker_id')->from('pulse_blocks')->where('blocked_id', $user->id));
+        }
+
         return $query->where(function (Builder $q) use ($user) {
             $q->whereNull($q->qualifyColumn('community_id'))
                 ->orWhereIn($q->qualifyColumn('community_id'), function ($sub) {

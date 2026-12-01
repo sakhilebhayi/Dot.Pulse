@@ -180,4 +180,30 @@ class TeamInvitationTest extends BusinessTestCase
         $this->assertSame('responder', $row->role);
         $this->assertTrue($row->expires_at->isAfter(now()->addDays(13)));
     }
+
+    /** S-01: a member cannot retype their email address to collect an invitation meant for someone else. */
+    public function test_an_email_typed_on_the_account_form_cannot_collect_another_persons_invitation(): void
+    {
+        $page = $this->page(null, ['name' => 'Victim Holdings']);
+        $owner = $page->members()->first()->user;
+        $attacker = $this->person(['email' => 'attacker@example.test']);
+
+        $this->send($owner, $page, 'new.cfo@victim.test', 'owner');
+        $invitation = PulseEntityInvitation::query()->firstOrFail();
+
+        $this->actingAs($attacker)->put('/user/profile-information', ['name' => $attacker->name, 'email' => 'new.cfo@victim.test']);
+        $this->assertSame('attacker@example.test', $attacker->fresh()->email);
+
+        $this->assertCount(0, app(InvitationService::class)->pendingFor($attacker->fresh()));
+
+        try {
+            app(InvitationService::class)->accept($attacker->fresh(), $invitation->id);
+            $this->fail('the invitation must not be accepted by someone it was not sent to');
+        } catch (\Throwable) {
+            // refused: not found, forbidden or validation, any is fine
+        }
+
+        $this->assertNull($page->fresh()->memberRole($attacker->fresh()));
+        $this->assertNull($invitation->fresh()->accepted_at);
+    }
 }

@@ -2,7 +2,9 @@
 
 namespace App\Sso;
 
+use App\Actions\Ecosystem\ApplyEntitlementAtSignIn;
 use App\Actions\Ecosystem\ProvisionUserFromInfoDot;
+use App\Http\Middleware\EnsureCompanyEntitled;
 use App\Mail\SsoClaimCodeMail;
 use App\Models\User;
 use App\Services\Pulse\Entities\VerificationService;
@@ -12,8 +14,8 @@ use Illuminate\Support\Facades\Mail;
 
 /**
  * What the shared sign-in package needs to know about Pulse' users table. Matching rules and the claim flow live in the
- * package; this class only reads and writes users. It never touches a password, a team membership, two-factor settings
- * or tokens.
+ * package; this class only reads and writes users. It never touches a password, two-factor settings or tokens. After a
+ * sign-in it syncs the email address from InfoDot (S-01) and applies the company entitlement decision (S-02).
  */
 class PulseProvisioner implements UserProvisioner
 {
@@ -64,6 +66,24 @@ class PulseProvisioner implements UserProvisioner
         // moderator/admin role, is never rewritten) and lets a page linked to an InfoDot company re-read what InfoDot says.
         // Platform roles are never read from the token. Never blocks sign-in.
         app(ProvisionUserFromInfoDot::class)->ensureProfile($user);
+
+        // S-01: InfoDot owns the email address; the verified one in the token replaces whatever is stored here.
+        try {
+            app(ProvisionUserFromInfoDot::class)->syncEmail($user, (string) ($claims['email'] ?? ''));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        // S-02: the same R-50 entitlement decision the legacy receiver makes (fails closed for the personal workspace).
+        try {
+            app(ApplyEntitlementAtSignIn::class)($user);
+        } catch (\Throwable $e) {
+            report($e);
+
+            if (request()->hasSession()) {
+                request()->session()->put(EnsureCompanyEntitled::PERSONAL, false);
+            }
+        }
 
         try {
             app(VerificationService::class)->refreshForUser($user);

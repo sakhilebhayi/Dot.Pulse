@@ -29,6 +29,10 @@ return [
         // Optional full URL of the read endpoint, with {uuid} for the company; blank = beside the redeem endpoint.
         'entitlement_url' => env('PULSE_ENTITLEMENT_URL'),
         'entitlement_timeout' => (int) env('PULSE_ENTITLEMENT_TIMEOUT', 3),
+
+        // S-02: on a sign-in through InfoDot's OpenID Connect provider the token does not say whether the person's
+        // personal workspace may use Pulse. It may only when InfoDot says Pulse is core, or when this is true.
+        'personal_workspace' => (bool) env('PULSE_PERSONAL_WORKSPACE', false),
     ],
 
 ];

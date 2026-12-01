@@ -41,7 +41,7 @@ abstract class EntitiesTestCase extends TestCase
     protected function moderator(): User
     {
         $user = $this->person();
-        PulseProfile::create(['user_id' => $user->id, 'role' => 'moderator']);
+        PulseProfile::forceCreate(['user_id' => $user->id, 'role' => 'moderator']);
 
         return $user;
     }

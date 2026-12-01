@@ -49,8 +49,8 @@ class EcosystemAuthController extends Controller
 
     /**
      * Login CSRF: a form on another site could sign a visitor in as someone else (the attacker's own valid
-     * token). A browser names the page that posted a cross-site form in Origin, so only InfoDot's launch page,
-     * on this app's parent domain (tasks.infodot.co.za -> infodot.co.za), is accepted.
+     * token). A browser names the page that posted a cross-site form in Origin, so only InfoDot's launch page (the
+     * host of INFODOT_REDEEM_URL) is accepted; with that setting unset, only this app's own host.
      */
     private function postedFromInfoDot(Request $request): bool
     {
@@ -72,11 +72,9 @@ class EcosystemAuthController extends Controller
             return $host === strtolower($infodot);
         }
 
-        // An app without that setting falls back to its own parent domain.
-        $self = strtolower($request->getHost());
-        $parent = str_contains($self, '.') ? substr($self, strpos($self, '.') + 1) : $self;
-
-        return $host === $self || $host === $parent || str_ends_with($host, '.'.$parent);
+        // An app without that setting accepts only a form on its own host. It used to accept any sibling subdomain of
+        // its parent domain, which any other app on that domain could use for a login CSRF (S-04).
+        return $host === strtolower($request->getHost());
     }
 
     private function refused(bool $unavailable = false): RedirectResponse

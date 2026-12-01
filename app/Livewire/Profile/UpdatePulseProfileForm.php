@@ -2,7 +2,8 @@
 
 namespace App\Livewire\Profile;
 
-use App\Models\PulseProfile;
+use App\Services\Pulse\Entities\ProfileService;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Livewire\Component;
 
@@ -61,20 +62,21 @@ class UpdatePulseProfileForm extends Component
             'skills.*' => ['string', 'max:40'],
         ]);
 
-        // firstOrCreate mirrors the dashboard route's own pattern: never write
-        // 'role' here directly via updateOrCreate's $values, since that fills
-        // on every save and would silently reset a moderator/admin back to
-        // 'customer' the next time they edited their bio.
-        $profile = PulseProfile::firstOrCreate(
-            ['user_id' => auth()->id()],
-            ['role' => 'customer', 'community_points' => 0],
-        );
+        // M-02: the same service, and so the same moderation gate, as the Me hub's profile editor. A held headline or
+        // bio is kept but not shown to anyone else until a moderator looks.
+        try {
+            app(ProfileService::class)->update(auth()->user(), [
+                'headline' => $this->headline,
+                'bio' => $this->bio,
+                'skills' => $this->skills,
+            ]);
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $field => $messages) {
+                $this->addError(in_array($field, ['headline', 'bio', 'skills'], true) ? $field : 'bio', $messages[0]);
+            }
 
-        $profile->update([
-            'headline' => $this->headline,
-            'bio' => $this->bio,
-            'skills' => $this->skills,
-        ]);
+            return;
+        }
 
         $this->dispatch('saved');
     }

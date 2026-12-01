@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\PulsePost;
 use App\Models\User;
+use App\Services\Pulse\Lines\BlockService;
 use Illuminate\Auth\Access\HandlesAuthorization;
 
 class PulsePostPolicy
@@ -18,6 +19,13 @@ class PulsePostPolicy
     public function view(?User $user, PulsePost $post): bool
     {
         if ($post->trashed()) {
+            return false;
+        }
+
+        // A-01: blocking hides both ways. A post by someone on the other side of a block does not exist for the
+        // viewer (a 404, like any post they cannot see), except to a moderator who answers for it.
+        if ($user !== null && $post->user_id !== $user->id && $post->author !== null
+            && BlockService::blocked($user, $post->author) && ! $this->moderate($user, $post)) {
             return false;
         }
 
@@ -52,12 +60,13 @@ class PulsePostPolicy
     }
 
     /**
-     * Authors only, inside the configured window, and only while the post is
-     * live or waiting for a moderator (not mid-check, not once removed).
+     * Authors only, inside the configured window, and only while the post is live. Not while a moderator reviews it
+     * (flagged): "approve" publishes the text the moderator read, so it must not change under them (M-03). Not
+     * mid-check, not once removed.
      */
     public function update(User $user, PulsePost $post): bool
     {
-        if ($post->trashed() || ! in_array($post->status, ['published', 'flagged'], true) || $post->user_id !== $user->id) {
+        if ($post->trashed() || $post->status !== 'published' || $post->user_id !== $user->id) {
             return false;
         }
 

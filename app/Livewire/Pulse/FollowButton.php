@@ -4,6 +4,10 @@ namespace App\Livewire\Pulse;
 
 use App\Models\User;
 use App\Notifications\NewFollower;
+use App\Services\Pulse\Lines\BlockService;
+use App\Support\PulseThrottle;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
@@ -17,6 +21,9 @@ use Livewire\Component;
  */
 class FollowButton extends Component
 {
+    /** One NewFollower notice per follower and followed person in this window. */
+    public const NOTICE_EVERY_SECONDS = 86400;
+
     public User $user;
 
     public bool $compact = false;
@@ -38,12 +45,29 @@ class FollowButton extends Component
         abort_if($this->isSelf, 422, 'You cannot follow yourself.');
 
         $viewer = auth()->user();
+        abort_if($viewer === null, 403);
+
+        // A-01: across a block there is no follow either way. Any follow left over is cut; the person looks unknown.
+        if (BlockService::blocked($viewer, $this->user)) {
+            DB::table('pulse_followers')
+                ->where(fn ($q) => $q->where('follower_id', $viewer->id)->where('following_id', $this->user->id))
+                ->orWhere(fn ($q) => $q->where('follower_id', $this->user->id)->where('following_id', $viewer->id))
+                ->delete();
+
+            abort(404);
+        }
+
+        // A-02: toggling is throttled, and the followed person hears about a given follower at most once a day.
+        PulseThrottle::hit('follow');
 
         if ($viewer->isFollowing($this->user)) {
             $viewer->following()->detach($this->user->id);
         } else {
             $viewer->following()->attach($this->user->id);
-            $this->notifySafely();
+
+            if (Cache::add('pulse:new-follower:'.$viewer->id.':'.$this->user->id, 1, self::NOTICE_EVERY_SECONDS)) {
+                $this->notifySafely();
+            }
         }
 
         unset($this->isFollowing);

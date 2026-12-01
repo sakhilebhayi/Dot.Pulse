@@ -40,7 +40,7 @@ class ModerationQueueTest extends TestCase
     private function moderator(): User
     {
         $moderator = User::factory()->withPersonalTeam()->create();
-        PulseProfile::create(['user_id' => $moderator->id, 'role' => 'moderator']);
+        PulseProfile::forceCreate(['user_id' => $moderator->id, 'role' => 'moderator']);
 
         return $moderator;
     }

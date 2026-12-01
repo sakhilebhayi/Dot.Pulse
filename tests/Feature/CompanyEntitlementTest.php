@@ -866,7 +866,7 @@ class CompanyEntitlementTest extends TestCase
 
         $this->actingAs($owner)->get(route('floor'))->assertStatus(403);
 
-        $this->assertSame(['answer' => ['entitled' => false, 'status' => 'suspended', 'available' => true, 'message' => null, 'features' => []]], Cache::get('infodot:entitlement:pulse:'.self::ACME));
+        $this->assertSame(['answer' => ['entitled' => false, 'status' => 'suspended', 'available' => true, 'message' => null, 'features' => [], 'is_core' => false]], Cache::get('infodot:entitlement:pulse:'.self::ACME));
     }
 
     public function test_features_in_the_own_row_are_read_and_malformed_ones_ignored(): void

@@ -96,7 +96,7 @@ class PulseTest extends TestCase
 
     public function test_pulse_profile_belongs_to_user(): void
     {
-        $profile = PulseProfile::create([
+        $profile = PulseProfile::forceCreate([
             'user_id' => $this->user->id,
             'role' => 'developer',
         ]);

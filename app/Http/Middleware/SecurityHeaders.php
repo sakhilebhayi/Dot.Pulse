@@ -84,7 +84,11 @@ class SecurityHeaders
         $port = (string) config('pulse.security.reverb_public.port', '');
         $tls = config('pulse.security.reverb_public.scheme') === 'https';
 
-        if ($host !== '') {
+        // The config falls back to localhost:8080 for local Reverb. A loopback address is only ever useful on a
+        // developer's machine, so it is never sent anywhere else (it used to leak into the live header).
+        $loopback = in_array(strtolower($host), ['localhost', '127.0.0.1', '[::1]', '::1'], true);
+
+        if ($host !== '' && (! $loopback || app()->environment('local'))) {
             $sources[] = ($tls ? 'wss' : 'ws').'://'.$host.($port !== '' ? ':'.$port : '');
         }
 
