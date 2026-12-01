@@ -10,11 +10,13 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Laravel\Jetstream\Contracts\InvitesTeamMembers;
 use Laravel\Jetstream\Events\InvitingTeamMember;
 use Laravel\Jetstream\Jetstream;
 use Laravel\Jetstream\Mail\TeamInvitation;
 use Laravel\Jetstream\Rules\Role;
+use Throwable;
 
 class InviteTeamMember implements InvitesTeamMembers
 {
@@ -34,7 +36,18 @@ class InviteTeamMember implements InvitesTeamMembers
             'role' => $role,
         ]);
 
-        Mail::to($email)->send(new TeamInvitation($invitation));
+        try {
+            Mail::to($email)->send(new TeamInvitation($invitation));
+        } catch (Throwable $e) {
+            // EA-3 (E-06): with the mail server down the invitation would sit there unsent and block a retry ("already
+            // invited"). Take it back and say so plainly instead of answering with an error page.
+            report($e);
+            $invitation->delete();
+
+            throw ValidationException::withMessages([
+                'email' => 'We could not send the invitation email just now. Nothing was saved: try again in a few minutes.',
+            ])->errorBag('addTeamMember');
+        }
     }
 
     /**

@@ -62,6 +62,9 @@ class NotificationControlRegressionTest extends TestCase
 
     public function test_the_digest_command_picks_up_instant_people_when_their_hour_comes(): void
     {
+        // The stored match here is a hand-made fixture the real Matcher would not produce; the digest's own match refresh
+        // (EA-3, E-02, tested in tests/Feature/Communication) would replace it, so it is off for this test of who is due.
+        config(['pulse.digest.refresh_matches' => false]);
         $me = $this->dUser();
         $this->dPrefs($me, ['frequency' => 'instant', 'digest_hour' => '00:00', 'timezone' => 'UTC']);
         $this->withOneMatch($me);

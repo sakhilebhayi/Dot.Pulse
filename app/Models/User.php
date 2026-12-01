@@ -4,6 +4,7 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -70,6 +71,20 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    /**
+     * EA-3 (E-06): with the mail server down, a reset request must not answer with an error page, and must not tell a
+     * visitor that this address has an account (an address without one gets the same answer). The failure is reported;
+     * the answer for everyone (lang/en/passwords.php "sent") says to try again if nothing arrives.
+     */
+    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    {
+        try {
+            $this->notify(new ResetPassword($token));
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     public function pulseProfile(): HasOne
