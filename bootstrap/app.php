@@ -28,6 +28,21 @@ return Application::configure(basePath: dirname(__DIR__))
         // Security headers and the nonce CSP on every response, including errors and the media route.
         $middleware->append(SecurityHeaders::class);
 
+        // EA-8 (S-2): generated URLs (a password-reset or sign-in link, an asset URL) follow the Host header unless the host is
+        // pinned, which let a forged Host poison them. The site answers only for APP_URL's host plus any in TRUSTED_HOSTS
+        // (comma separated, for a second name such as www). Not enforced locally or under test (Laravel's own rule).
+        if (env('APP_ENV') !== 'testing') {
+            $middleware->trustHosts(at: function (): array {
+                // Read at request time through config(): env() answers nothing once the configuration is cached on the host.
+                $hosts = array_values(array_unique(array_filter([
+                    (string) parse_url((string) config('app.url'), PHP_URL_HOST),
+                    ...array_map('trim', explode(',', (string) config('app.trusted_hosts'))),
+                ])));
+
+                return $hosts === [] ? ['localhost'] : $hosts;
+            }, subdomains: false);
+        }
+
         // Aliases live here, not in routes/web.php: production runs with cached routes (`route:cache`), and a cached
         // route file is never loaded, so an alias defined there is missing and every page behind it answers 500.
         $middleware->alias([

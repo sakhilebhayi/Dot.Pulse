@@ -211,11 +211,19 @@ class PrivacyEraser
         $forms = array_unique([$name, trim((string) json_encode($name), '"'), trim((string) json_encode($name, JSON_UNESCAPED_UNICODE), '"')]);
 
         // EA-2 (D-04): in every kind of notification other people hold (a follow, a join request), not only a line notice.
-        DB::table('notifications')->where('notifiable_id', '!=', $user->id)->where('data', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], $forms[0] ?? $name).'%')
-            ->orderBy('id')->chunkById(200, function ($rows) use ($forms, $replacement) {
+        // EA-8 (F-3): the name is replaced as a whole name only (not inside "Algorithm" or "Alan"), and the LIKE is just a
+        // wide first filter (%, _ and the escape character are dropped from it, since the replacement below decides).
+        $needle = str_replace(['%', '_', '\\'], '', $forms[0] ?? $name);
+        $patterns = array_map(fn (string $form) => '/(?<![\p{L}\p{N}])'.preg_quote($form, '/').'(?![\p{L}\p{N}])/u', $forms);
+
+        DB::table('notifications')->where('notifiable_id', '!=', $user->id)->where('data', 'like', '%'.$needle.'%')
+            ->orderBy('id')->chunkById(200, function ($rows) use ($patterns, $replacement) {
                 foreach ($rows as $row) {
-                    $data = str_replace($forms, $replacement, (string) $row->data);
-                    DB::table('notifications')->where('id', $row->id)->update(['data' => $data]);
+                    $data = preg_replace($patterns, $replacement, (string) $row->data);
+
+                    if ($data !== null && $data !== $row->data) {
+                        DB::table('notifications')->where('id', $row->id)->update(['data' => $data]);
+                    }
                 }
             }, 'id');
     }

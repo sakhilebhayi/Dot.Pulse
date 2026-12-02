@@ -5,6 +5,7 @@ namespace App\Services\Pulse\Lines;
 use App\Models\User;
 use App\Notifications\PulseNotice;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -44,15 +45,25 @@ class Notifier
             return;
         }
 
-        if ($this->coalesce($u, $payload)) {
-            return; // folded into an unread one: no second email either
+        // EA-8 (F-5): a notice folded into an unread one used to mean no more email at all until it was read, so a long
+        // conversation went quiet. The email comes again once the last one is over an hour old; the folded copy is the one in the app.
+        $folded = $this->coalesce($u, $payload);
+
+        if ($folded !== null && ! $folded['mail_again']) {
+            return;
         }
 
-        $notice = new PulseNotice($payload, ['database']);
-        $notice->id = (string) Str::uuid();
-        $u->notifyNow($notice);
+        if ($folded !== null) {
+            $noticeId = $folded['id'];
+        } else {
+            $notice = new PulseNotice($payload, ['database']);
+            $notice->id = $noticeId = (string) Str::uuid();
+            $u->notifyNow($notice);
+        }
 
-        if ($category === 'digest' || ! $this->prefs->allowed($u, $category, 'email')) {
+        // EA-8 (F-2): system mail (account and safety notices: a listing held or removed, a report decided) is always emailed.
+        // It used to follow a stored default of "email: false", so the page promising "safety messages still reach you" was wrong.
+        if ($category === 'digest' || ($category !== 'system' && ! $this->prefs->allowed($u, $category, 'email'))) {
             return;
         }
 
@@ -73,11 +84,12 @@ class Notifier
             }
 
             $mail->delay($until);
-            $mail->unlessReadId = $notice->id;
+            $mail->unlessReadId = $noticeId;
         }
 
         try {
             $u->notify($mail);
+            $this->markMailed($noticeId);
         } catch (Throwable $e) {
             report($e); // the in app copy is saved; a mail failure must not undo the action
         }
@@ -90,13 +102,15 @@ class Notifier
         return config("queue.connections.{$connection}.driver") !== 'sync';
     }
 
-    /** @return bool true when folded into an existing unread notification */
-    private function coalesce(User $u, array $payload): bool
+    /**
+     * @return array{id: string, mail_again: bool}|null the unread notification this one was folded into, or null
+     */
+    private function coalesce(User $u, array $payload): ?array
     {
         $key = $payload['coalesce_key'] ?? null;
 
         if ($key === null) {
-            return false;
+            return null;
         }
 
         $existing = DatabaseNotification::query()
@@ -109,14 +123,28 @@ class Notifier
             ->first();
 
         if ($existing === null) {
-            return false;
+            return null;
         }
 
         $data = $existing->data;
+        $mailedAt = isset($data['mailed_at']) ? Carbon::parse($data['mailed_at']) : $existing->created_at;
         $payload['count'] = (int) ($data['count'] ?? 1) + 1;
+        $payload['mailed_at'] = $data['mailed_at'] ?? null;
         $existing->forceFill(['data' => $payload])->save();
         $existing->touch();
 
-        return true;
+        return ['id' => (string) $existing->id, 'mail_again' => $mailedAt === null || $mailedAt->lte(now()->subHour())];
+    }
+
+    /** Remember when an unread notice last had an email, so a folded one knows whether it is time for another. */
+    private function markMailed(string $id): void
+    {
+        $row = DatabaseNotification::query()->find($id);
+
+        if ($row !== null) {
+            $data = $row->data;
+            $data['mailed_at'] = now()->toIso8601String();
+            $row->forceFill(['data' => $data])->save();
+        }
     }
 }

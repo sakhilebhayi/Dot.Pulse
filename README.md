@@ -4,11 +4,11 @@
 
 <br /><br />
 
-**A general social network: posts, communities, follows and reactions.**
+**Introductions that say why: needs, offers and roles matched on what is true, then a conversation with a clear outcome.**
 
 <br />
 
-![Laravel](https://img.shields.io/badge/Laravel-13-FF2D20?style=flat-square&logo=laravel&logoColor=white) ![PHP](https://img.shields.io/badge/PHP-8.3%2B-777BB4?style=flat-square&logo=php&logoColor=white) ![Livewire](https://img.shields.io/badge/Livewire-3-FB70A9?style=flat-square) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?style=flat-square&logo=postgresql&logoColor=white)
+![Laravel](https://img.shields.io/badge/Laravel-13-FF2D20?style=flat-square&logo=laravel&logoColor=white) ![PHP](https://img.shields.io/badge/PHP-8.3%2B-777BB4?style=flat-square&logo=php&logoColor=white) ![Livewire](https://img.shields.io/badge/Livewire-3-FB70A9?style=flat-square) ![SQLite](https://img.shields.io/badge/SQLite-production-003B57?style=flat-square&logo=sqlite&logoColor=white)
 
 <br /><br />
 
@@ -20,21 +20,20 @@
 
 ## What is Dot.Pulse?
 
-Dot.Pulse is a general social network. People post, join communities, follow each other, comment and react. It is **not** a business-publishing tool and is not scoped to a company or team.
+Dot.Pulse is the business-social and marketplace platform of the Dot ecosystem. People and businesses say what they need, offer or hire for; Pulse matches them and states the reason each match fits; they talk on Lines, mark the outcome together, and review each other. It is not a general social network and it never lets a business message a person it has not been introduced to.
 
 ## What it does today
 
-- **Posts** — plain-text posts of 17 types (discussion, question, announcement, ...), with optional title. No images, video or link previews yet.
-- **Communities** — public ones anyone can join with one click; private ones are members-only and join by request (see below).
-- **Follows** — follow people. Joining a community is separate from following; there is no "follow a community".
-- **Reactions** — one reaction per person per post or comment, from a short emoji allowlist.
-- **Comments** — threaded, with edit and delete inside a configurable window and "mark as solution" on posts.
-- **Hashtags** — literal `#tags` are indexed when a post goes live; trending is the last 7 days, counted only from posts the viewer can see.
-- **Notifications** — new follower, membership requests and decisions, report outcomes, content removed.
-- **Moderation** — automated first pass, a held-post queue, user reports, per-community and platform moderators. See [docs/privacy-and-moderation.md](docs/privacy-and-moderation.md).
-- **Realtime** — Laravel Reverb nudges open pages to refresh; every channel is private.
-
-Tables exist for polls, media, events, direct messages, badges, reviews, a marketplace and a knowledge graph (`pulse_polls`, `pulse_media`, `pulse_events`, ...). **None of them has any UI or application code yet.**
+- **The Floor:** a feed of beats (needs, offers, roles, posts, events) ordered by why they fit you, with four modes (Trade, Work, Local, Learn). Every row says why it is there.
+- **Needs, offers and roles:** people and business pages publish them; the rules check each before it goes live, and a person decides what they hold.
+- **Lines:** a request with a card, then a conversation. Strangers spend a small knock budget, pages can open doors, and either side can mute, block or report.
+- **Outcomes and reviews:** both sides confirm what a line came to; reviews open once both have written one, with a ring check for repeated pairs.
+- **Business pages:** a team with roles, verification steps, listings and an offer list.
+- **Communities, posts and comments:** public and private, with reactions, follows and hashtags.
+- **Notifications and email:** in-app by category, email instant, daily or weekly, quiet hours, and an optional daily summary. Safety messages always reach you.
+- **Moderation and operations:** a held-post and listing queue, reports, a platform moderator desk and an operator dashboard.
+- **Privacy:** export your data, erase your account (what other people hold is kept, minus your name), and a consent ledger. See [docs/privacy-and-moderation.md](docs/privacy-and-moderation.md).
+- **Realtime:** Laravel Reverb nudges open pages to refresh; every channel is private.
 
 ## Who can see what
 
@@ -79,8 +78,8 @@ Tests: `tests/Feature/Pulse/ResponsiveShellTest.php` (shell markup contract on t
 |---|---|
 | Framework | Laravel 13 (see `composer.json`) |
 | Language | PHP 8.3+ |
-| Frontend | Livewire 3 · Alpine.js · Tailwind (CDN) |
-| Database | PostgreSQL (default connection) or SQLite; the app creates its own `users` table, sharing a database with other apps is a deployment choice, not something the code enforces |
+| Frontend | Livewire 3 · Alpine.js · Vite; plain CSS under `resources/css/pulse/` (Tailwind only for the Jetstream screens) |
+| Database | SQLite in production (WAL, immediate transactions, 5 s busy timeout; the host engine is still to be confirmed by the owner), PostgreSQL in CI; the app creates its own `users` table, sharing a database with other apps is a deployment choice, not something the code enforces |
 | Realtime | Laravel Reverb, private channels only |
 | Auth | Jetstream/Fortify sessions; sign-in through InfoDot via `/auth/ecosystem` (signed redeem, see [Ecosystem](#ecosystem)) |
 | AI | Anthropic Messages API for the moderation first pass; model from `ANTHROPIC_MODEL` |

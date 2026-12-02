@@ -5,6 +5,7 @@ namespace App\Services\Pulse\Lines;
 use App\Models\PulseConversation;
 use App\Models\PulseEntity;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -36,20 +37,26 @@ class OutcomeService
             throw LineException::because('invalid', 'That is not something this kind of line can come to.');
         }
 
-        if ($c->hasConfirmedOutcome()) {
-            throw LineException::because('exists', 'Both sides already confirmed the outcome.');
-        }
-
         $side = Access::side($by, $c);
         $other = Access::otherSide($side);
 
-        $c->forceFill([
-            'outcome' => $outcome,
-            'outcome_side' => $side,
-            'outcome_'.$side.'_at' => now(),
-            'outcome_'.$other.'_at' => null,
-            'outcome_disputed_at' => null,
-        ])->save();
+        // EA-8 (F-9): the state is read again inside the write transaction (they begin IMMEDIATE), so a confirm that landed
+        // a moment ago cannot be overwritten by a proposal that was prepared against the old state.
+        DB::transaction(function () use ($c, $outcome, $side, $other) {
+            $c->refresh();
+
+            if ($c->hasConfirmedOutcome()) {
+                throw LineException::because('exists', 'Both sides already confirmed the outcome.');
+            }
+
+            $c->forceFill([
+                'outcome' => $outcome,
+                'outcome_side' => $side,
+                'outcome_'.$side.'_at' => now(),
+                'outcome_'.$other.'_at' => null,
+                'outcome_disputed_at' => null,
+            ])->save();
+        });
 
         $this->lines->writeMessage($c, $by, $side, 'The other side marked this as '.$this->word($outcome).'. Waiting for you to confirm.', 'system', ['event' => 'outcome_proposed', 'outcome' => $outcome], touch: false);
         AuditLog::record($by, 'line.outcome_propose', $c, ['outcome' => $outcome]);
@@ -113,19 +120,26 @@ class OutcomeService
 
         $side = Access::side($by, $c);
 
-        if ($c->outcome === 'none' || $c->outcome_side === $side || $c->hasConfirmedOutcome()) {
-            throw LineException::because('not_open', 'There is no proposed outcome for you to dispute.');
-        }
+        $proposerSide = null;
 
-        $proposerSide = $c->outcome_side;
+        // EA-8 (F-9): checked and written under the same write lock, so a dispute cannot undo a confirm that just landed.
+        DB::transaction(function () use ($c, $side, &$proposerSide) {
+            $c->refresh();
 
-        $c->forceFill([
-            'outcome' => 'none',
-            'outcome_side' => null,
-            'outcome_initiator_at' => null,
-            'outcome_recipient_at' => null,
-            'outcome_disputed_at' => now(),
-        ])->save();
+            if ($c->outcome === 'none' || $c->outcome_side === $side || $c->hasConfirmedOutcome()) {
+                throw LineException::because('not_open', 'There is no proposed outcome for you to dispute.');
+            }
+
+            $proposerSide = $c->outcome_side;
+
+            $c->forceFill([
+                'outcome' => 'none',
+                'outcome_side' => null,
+                'outcome_initiator_at' => null,
+                'outcome_recipient_at' => null,
+                'outcome_disputed_at' => now(),
+            ])->save();
+        });
 
         $this->lines->writeMessage($c, $by, $side, 'The proposed outcome was disputed and cleared.', 'system', ['event' => 'outcome_disputed'], touch: false);
         AuditLog::record($by, 'line.outcome_dispute', $c);

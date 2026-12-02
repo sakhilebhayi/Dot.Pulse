@@ -64,7 +64,8 @@
     }
     $activeParent = collect(array_merge($more, $biz))->firstWhere('key', $activeKey)['parent'] ?? $activeKey;
     // The phone bar has five verbs and no business entry, so a business page lights none of them.
-    $phoneActive = str_starts_with((string) $activeKey, 'biz:') ? null : $activeParent;
+    // EA-8 (U-2): a place that lives in the drawer (Moderation, Operator, Saved, a business) lights no bottom-bar verb, as in the rail.
+    $phoneActive = (str_starts_with((string) $activeKey, 'biz:') || in_array($activeKey, array_column($more, 'key'), true)) ? null : $activeParent;
     $bellRoute = Route::has('me.notifications');
 @endphp
 <!DOCTYPE html>

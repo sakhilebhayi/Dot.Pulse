@@ -94,7 +94,17 @@ class LineService
         $described = $context ? Context::describe($context) : null;
         $status = ($decision['mode'] === 'direct' && $kind !== 'invite') ? PulseConversation::OPEN : PulseConversation::REQUESTED;
 
-        $conversation = DB::transaction(function () use ($from, $t, $kind, $card, $decision, $described, $status) {
+        $lostTheRace = false;
+
+        $conversation = DB::transaction(function () use ($from, $t, $kind, $context, $card, $decision, $described, $status, &$lostTheRace) {
+            // EA-8 (F-1): the same check again once this writer holds the write lock (transactions begin IMMEDIATE), so two
+            // simultaneous knocks make one line, spend one budget and send one notice; the loser gets the winner's line.
+            if ($winner = $this->findActive($from, $t, $kind, $context)) {
+                $lostTheRace = true;
+
+                return $winner;
+            }
+
             if ($t['door'] !== null) {
                 $this->takeDoorSlot($from, $t['door']);
             }
@@ -131,6 +141,10 @@ class LineService
             return $c;
         });
 
+        if ($lostTheRace) {
+            return $conversation;
+        }
+
         $this->loadParties($conversation);
         $this->notifyRequest($conversation, $from);
 
@@ -162,6 +176,17 @@ class LineService
         }
 
         return DB::transaction(function () use ($from, $user, $entity, $decision) {
+            $winner = PulseConversation::query()
+                ->where('kind', 'dm')->where('status', PulseConversation::OPEN)
+                ->where('initiator_id', $from->id)
+                ->when($user, fn ($q) => $q->where('recipient_id', $user->id))
+                ->when($entity, fn ($q) => $q->where('entity_id', $entity->id))
+                ->first();
+
+            if ($winner) {
+                return $winner; // EA-8 (F-1): a simultaneous open made it first
+            }
+
             if ($decision['stranger']) {
                 $this->budget->spend($from);
             }
