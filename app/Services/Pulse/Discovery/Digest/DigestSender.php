@@ -95,10 +95,25 @@ class DigestSender
             return false;
         }
 
-        $u->notify(new DigestNotification($digest));
+        // EA-8 (F-13): claim the slot before sending, with a compare-and-set on the old stamp, so two overlapping runs cannot
+        // both send. The next digest carries only what was published after this one. A send that fails gives the slot back.
+        $before = $prefs->last_digest_at;
+        $claimed = DB::table('pulse_notification_prefs')->where('id', $prefs->id)
+            ->when($before === null, fn ($q) => $q->whereNull('last_digest_at'), fn ($q) => $q->where('last_digest_at', $before))
+            ->update(['last_digest_at' => now()]);
 
-        // The next digest carries only what was published after this one.
-        DB::table('pulse_notification_prefs')->where('id', $prefs->id)->update(['last_digest_at' => now()]);
+        if ($claimed === 0) {
+            return false;
+        }
+
+        try {
+            $u->notify(new DigestNotification($digest));
+        } catch (\Throwable $e) {
+            DB::table('pulse_notification_prefs')->where('id', $prefs->id)->update(['last_digest_at' => $before]);
+
+            throw $e;
+        }
+
         Audit::record($u, 'pulse.digest.sent', null, ['items' => $digest['count'], 'waiting' => count($digest['waiting'] ?? [])]);
 
         return true;

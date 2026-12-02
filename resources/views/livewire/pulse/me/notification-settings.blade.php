@@ -35,6 +35,9 @@
     <div class="me-subsection">
         <h3>Daily summary</h3>
         <x-pulse.toggle name="digest" label="Send me a daily summary" hint="Off until you turn it on. Sent only when there is something real in it, with a link that switches it off." :checked="$digest" wire:model.live="digest" />
+        @if (in_array($frequency, ['daily', 'weekly'], true) && ! $digest)
+            <p class="pk-field__hint" role="status">Right now nothing is emailed to you except safety messages: you chose {{ $frequency }} email and the summary is off. Turn the summary on to get what is waiting.</p>
+        @endif
         @if ($digest)
             <x-pulse.select name="digestHour" label="Arrives at" :options="array_combine($this->hours(), $this->hours())" :value="$digestHour" wire:model="digestHour" />
         @endif

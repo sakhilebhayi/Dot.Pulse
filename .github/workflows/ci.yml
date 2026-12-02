@@ -103,9 +103,9 @@ jobs:
       # TODO(EA-1): report-only until EA-1 updates symfony/* and laravel/framework (audit S-03: 6 advisories on the
       # baseline). The final re-score phase removes the `|| ...` so an advisory fails CI. A reviewed exception belongs
       # in composer.json config.audit.ignore, with its reason.
-      - name: Composer audit (report-only until EA-1)
-        run: |
-          composer audit --locked --no-interaction || echo "::warning::composer audit reports advisories (above). Report-only until EA-1 lands; then this step fails CI."
+      - name: Composer audit
+        # EA-8 (S-7): a known advisory in the lock file now fails the run (it was report-only; the lock file is clean).
+        run: composer audit --locked --no-interaction
 
       - uses: actions/setup-node@v4
         with:
