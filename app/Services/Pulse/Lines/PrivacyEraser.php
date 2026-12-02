@@ -23,7 +23,6 @@ use App\Models\PulseSave;
 use App\Models\PulseSignal;
 use App\Models\PulseUserBadge;
 use App\Models\User;
-use App\Notifications\PulseNotice;
 use App\Services\Pulse\Entities\InvitationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -108,23 +107,19 @@ class PrivacyEraser
             PulseNotificationPref::query()->where('user_id', $user->id)->delete();
             DB::table('pulse_matches')->where('user_id', $user->id)->delete();
             DB::table('pulse_entity_followers')->where('user_id', $user->id)->delete();
-            $result['notifications'] = DB::table('notifications')->where('notifiable_type', $user->getMorphClass())->where('notifiable_id', $user->id)
-                ->where('type', PulseNotice::class)->delete();
+            // EA-2 (D-04): every notification held for the person (a follow, a join request, a system notice), not only the Pulse ones.
+            $result['notifications'] = DB::table('notifications')->where('notifiable_type', $user->getMorphClass())->where('notifiable_id', $user->id)->delete();
             DB::table('pulse_knock_budgets')->where('user_id', $user->id)->delete();
             $result['invitations'] = DB::table('pulse_entity_invitations')->where('email_hash', InvitationService::hash((string) $user->email))->delete();
 
             // Reviews they wrote: unlinked from a name, kept as the other side's record.
-            $result['reviews'] = DB::table('pulse_reviews')->where('user_id', $user->id)->update(['pseudonymous' => true, 'updated_at' => now()]);
+            // EA-2 (D-06): and unlinked from the account, which the database now allows (the review is the other side's record).
+            $result['reviews'] = DB::table('pulse_reviews')->where('user_id', $user->id)->update(['pseudonymous' => true, 'user_id' => null, 'updated_at' => now()]);
 
             // Pages: leave every page that has another owner; report the ones that do not.
-            $stuck = [];
+            $stuck = self::pagesNeedingAnOwner($user);
             foreach (PulseEntityMember::query()->where('user_id', $user->id)->get() as $m) {
-                $onlyOwner = $m->role === 'owner'
-                    && PulseEntityMember::query()->where('entity_id', $m->entity_id)->where('role', 'owner')->count() <= 1;
-
-                if ($onlyOwner) {
-                    $stuck[] = (string) ($m->entity?->slug ?? $m->entity_id);
-
+                if (in_array((string) ($m->entity?->slug ?? $m->entity_id), $stuck, true)) {
                     continue;
                 }
 
@@ -138,6 +133,24 @@ class PrivacyEraser
 
             return $result;
         });
+    }
+
+    /**
+     * The pages this person is the only owner of (their slugs). Account deletion refuses while there are any.
+     *
+     * @return list<string>
+     */
+    public static function pagesNeedingAnOwner(User $user): array
+    {
+        $stuck = [];
+
+        foreach (PulseEntityMember::query()->where('user_id', $user->id)->where('role', 'owner')->get() as $m) {
+            if (PulseEntityMember::query()->where('entity_id', $m->entity_id)->where('role', 'owner')->count() <= 1) {
+                $stuck[] = (string) ($m->entity?->slug ?? $m->entity_id);
+            }
+        }
+
+        return $stuck;
     }
 
     /** Photos the person uploaded for themselves (avatar, message photos): rows and files. A page's own images stay with the page. */
@@ -197,7 +210,8 @@ class PrivacyEraser
         $replacement = 'Someone who has left Pulse';
         $forms = array_unique([$name, trim((string) json_encode($name), '"'), trim((string) json_encode($name, JSON_UNESCAPED_UNICODE), '"')]);
 
-        DB::table('notifications')->where('notifiable_id', '!=', $user->id)->where('type', PulseNotice::class)->where('data', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], $forms[0] ?? $name).'%')
+        // EA-2 (D-04): in every kind of notification other people hold (a follow, a join request), not only a line notice.
+        DB::table('notifications')->where('notifiable_id', '!=', $user->id)->where('data', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], $forms[0] ?? $name).'%')
             ->orderBy('id')->chunkById(200, function ($rows) use ($forms, $replacement) {
                 foreach ($rows as $row) {
                     $data = str_replace($forms, $replacement, (string) $row->data);

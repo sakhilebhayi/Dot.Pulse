@@ -64,7 +64,7 @@ outcome holds it for a human:
 - `flagged` or `rejected` verdicts (held; a "reject" never removes on its own).
 
 If the worker is not running at all, `pulse:sweep-pending` (scheduled every
-five minutes) holds posts that have been pending for 15 minutes. Held posts
+five minutes, but paused while the host runs only the essential jobs: see `config/dot_cron.php`) holds posts that have been pending for 15 minutes. Held posts
 show "Automated review unavailable" in the queue, and the author sees
 "Waiting for a moderator" on the dashboard and the post page.
 
@@ -113,8 +113,11 @@ them with the rows and exits 1 on drift; without `--dry-run` it repairs them.
 
 ## Not covered
 
-- Direct messages, polls, media, events and the marketplace have tables but no
-  code, so they have no privacy rules yet.
+- Direct messages (the lines between people and pages), uploaded media, polls and events do have code and privacy rules: see
+  `PrivacyEraser`, which blanks the words in a message and deletes uploaded files, and `docs/programme/R41_PRIVACY.md`. Only the
+  marketplace has tables with no code behind them.
+- Deleting an account (EA-2) runs the same eraser first, keeps what other people hold (their half of a thread, reviews of a page,
+  a page with other owners), no longer linked to the account, and is refused while the person is the only owner of a page.
 - Comments and replies (new and edited) go through the same deterministic rules as posts (`LocalRules` via
   `ContentGate`), not the AI pass. A held comment is hidden from everyone and waits in the moderation queue
   (`App\Services\CommentModeration`).

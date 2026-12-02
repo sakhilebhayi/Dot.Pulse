@@ -27,7 +27,7 @@ For people. The privacy page (`/me/privacy`) can link here. The numbers below ar
 | Audit log (who did what, when) | Security, abuse handling and proof of consent | The event is kept. After 24 months your identity (actor id and ip hash) is removed from the row | Rows are never deleted; they stop being about you |
 | Reports you filed or that were filed about you | Moderation | Until a moderator resolves them. Messages with an open report are not purged | Kept for moderators; your name is removed on erasure |
 | Team invitations | Let a page invite you | 14 days. The address is stored only as a keyed hash plus a masked hint. Deleted 30 days after the invitation ends | Deleted |
-| Consent and preferences (contact policy, digest, quiet hours, mutes, blocks you made) | Honour your choices | Until you change them or erase | Erased. Blocks made against you stay, so a blocked person cannot come back by deleting their account |
+| Consent and preferences (contact policy, digest, quiet hours, mutes, blocks you made) | Honour your choices | Until you change them or erase | Erased. Blocks made against you stay while your account exists (EA-2: they go with the account when it is deleted, and a new account is a new person to the system, so deleting an account is a way round a block) |
 | Photos you uploaded (avatar, message photos) | Show them where you chose | Until you remove them or erase | Files deleted from disk |
 
 Pulse never sells data, never lets a business message you marketing through the platform, and does not decide anything about you by machine alone: a person always decides in hiring.
