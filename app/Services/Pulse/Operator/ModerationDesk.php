@@ -23,6 +23,7 @@ use App\Services\Pulse\Lines\ReviewService;
 use App\Services\Pulse\Lines\RingCheck;
 use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -65,21 +66,58 @@ class ModerationDesk
 
     /**
      * Listings and pages a person has to decide on, oldest first. Drafts, paused, closed and archived things are not
-     * waiting: only what is live (or open) but not yet approved.
+     * waiting: only what is live (or open) but not yet approved. A type and a search word narrow it, and $limit says
+     * how many to load (the desk used to show the 50 oldest and nothing else).
      *
      * @return Collection<int, array<string, mixed>>
      */
-    public function listings(): Collection
+    public function listings(?string $type = null, ?string $search = null, int $limit = self::LIMIT): Collection
     {
-        $waiting = ['held', 'pending'];
+        $limit = max(1, $limit);
+        $search = $search !== null ? trim($search) : null;
+        $like = $search !== null && $search !== '' ? '%'.str_replace(['%', '_'], '', $search).'%' : null;
+        $want = fn (string $t): bool => $type === null || $type === '' || $type === $t;
+        $items = collect();
 
-        $items = collect()
-            ->merge(PulseOffer::query()->where('status', 'live')->whereIn('moderation', $waiting)->with(['entity', 'creator'])->limit(self::LIMIT)->get()->map(fn (PulseOffer $m) => $this->item('offer', $m, $m->title, $m->creator, $m->entity)))
-            ->merge(PulseRole::query()->where('status', 'live')->whereIn('moderation', $waiting)->with(['entity', 'creator'])->limit(self::LIMIT)->get()->map(fn (PulseRole $m) => $this->item('role', $m, $m->title, $m->creator, $m->entity)))
-            ->merge(PulseNeed::query()->where('status', 'open')->whereIn('moderation', $waiting)->with('user')->limit(self::LIMIT)->get()->map(fn (PulseNeed $m) => $this->item('need', $m, $m->title, $m->user, null)))
-            ->merge(PulseEntity::query()->where('status', 'live')->whereIn('moderation', $waiting)->with('creator')->limit(self::LIMIT)->get()->map(fn (PulseEntity $m) => $this->item('entity', $m, $m->name, $m->creator, null)));
+        if ($want('offer')) {
+            $items = $items->merge($this->waitingQuery(PulseOffer::class, 'live', 'title', $like)->with(['entity', 'creator'])->limit($limit)->get()->map(fn (PulseOffer $m) => $this->item('offer', $m, $m->title, $m->creator, $m->entity)));
+        }
 
-        return $items->sortBy(fn (array $i) => $i['since']->getTimestamp())->values()->take(self::LIMIT);
+        if ($want('role')) {
+            $items = $items->merge($this->waitingQuery(PulseRole::class, 'live', 'title', $like)->with(['entity', 'creator'])->limit($limit)->get()->map(fn (PulseRole $m) => $this->item('role', $m, $m->title, $m->creator, $m->entity)));
+        }
+
+        if ($want('need')) {
+            $items = $items->merge($this->waitingQuery(PulseNeed::class, 'open', 'title', $like)->with('user')->limit($limit)->get()->map(fn (PulseNeed $m) => $this->item('need', $m, $m->title, $m->user, null)));
+        }
+
+        if ($want('entity')) {
+            $items = $items->merge($this->waitingQuery(PulseEntity::class, 'live', 'name', $like)->with('creator')->limit($limit)->get()->map(fn (PulseEntity $m) => $this->item('entity', $m, $m->name, $m->creator, null)));
+        }
+
+        return $items->sortBy(fn (array $i) => $i['since']->getTimestamp())->values()->take($limit);
+    }
+
+    /** How many listings are waiting in all, per type and together, ignoring the page size. @return array<string, int> */
+    public function listingCounts(?string $search = null): array
+    {
+        $like = $search !== null && trim($search) !== '' ? '%'.str_replace(['%', '_'], '', trim($search)).'%' : null;
+        $counts = [
+            'offer' => $this->waitingQuery(PulseOffer::class, 'live', 'title', $like)->count(),
+            'role' => $this->waitingQuery(PulseRole::class, 'live', 'title', $like)->count(),
+            'need' => $this->waitingQuery(PulseNeed::class, 'open', 'title', $like)->count(),
+            'entity' => $this->waitingQuery(PulseEntity::class, 'live', 'name', $like)->count(),
+        ];
+        $counts['all'] = array_sum($counts);
+
+        return $counts;
+    }
+
+    /** @param  class-string<Model>  $class */
+    private function waitingQuery(string $class, string $status, string $titleColumn, ?string $like): Builder
+    {
+        return $class::query()->where('status', $status)->whereIn('moderation', ['held', 'pending'])
+            ->when($like !== null, fn ($q) => $q->where($titleColumn, 'like', $like));
     }
 
     /** @return array<string, mixed> */

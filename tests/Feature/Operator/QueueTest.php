@@ -70,6 +70,30 @@ class QueueTest extends TestCase
         $this->assertNotNull($offer);
     }
 
+    public function test_the_listings_desk_filters_by_kind_and_search_and_pages_past_fifty(): void
+    {
+        $this->heldOffer(['title' => 'Geyser repairs this week']);
+        $owner = $this->person();
+        $page = $this->page($owner, ['name' => 'Lantern Bakery', 'moderation' => 'held']);
+        $mod = $this->moderator();
+
+        $desk = Livewire::actingAs($mod)->test(ModerationQueue::class)->set('tab', 'listings');
+        $this->assertSame(2, $desk->get('listingCounts')['all']);
+
+        $desk->set('listingType', 'entity')->assertSee('Lantern Bakery')->assertDontSee('Geyser repairs this week');
+        $desk->set('listingType', '')->set('listingSearch', 'geyser')->assertSee('Geyser repairs this week')->assertDontSee('Lantern Bakery');
+        $desk->set('listingSearch', 'nothing like this')->assertSee('No listing matches');
+
+        foreach (range(1, 55) as $i) {
+            $this->offer($this->page($this->person(), ['name' => "Shop {$i}", 'moderation' => 'approved']), ['title' => "Bulk listing {$i}", 'summary' => 'Plain words.', 'moderation' => 'held']);
+        }
+
+        $all = Livewire::actingAs($mod)->test(ModerationQueue::class)->set('tab', 'listings');
+        $this->assertCount(50, $all->get('listings'));
+        $all->assertSee('Showing 50 of 57')->call('showMoreListings');
+        $this->assertCount(57, $all->get('listings'));
+    }
+
     public function test_approving_a_listing_makes_it_approved_and_tells_the_author(): void
     {
         $offer = $this->heldOffer();

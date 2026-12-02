@@ -11,7 +11,7 @@
 }
 
 .bz h2 {
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
 }
 
 .bz-pagetitle {
@@ -516,7 +516,7 @@
 }
 
 .bz-stats .pk-stat__value {
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
 }
 
 .bz-actionbar {
@@ -545,7 +545,7 @@
 }
 
 .bz-pay {
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
 }
 
 .bz-ladder summary {
@@ -650,7 +650,7 @@
 }
 
 .bz .pk-sheet .pk-title {
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
     font-weight: 700;
 }
 

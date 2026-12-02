@@ -63,6 +63,12 @@
     --t-ui: 0.9375rem;
     --t-small: 0.8125rem;
     --t-mono: 0.75rem;
+    /* EA-5 (X-05): the steps the fixed sizes were hand-typed at. Nothing in the CSS sets a size off this ramp. */
+    --t-body: 1rem;
+    --t-sub: 1.125rem;
+    --t-h3: 1.25rem;
+    --t-h2: 1.5rem;
+    --t-h1: 1.75rem;
 
     /* Space, shape, motion. */
     --s-xs: 4px;

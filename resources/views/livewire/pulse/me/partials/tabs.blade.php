@@ -10,7 +10,7 @@
     ];
 @endphp
 <div class="me-head">
-    <h1 class="me-title">You</h1>
+    <h1 class="me-title">You<span class="me-title__tab"><span class="sr-only">: </span>{{ $tabs[$active]['label'] ?? '' }}</span></h1>
     @isset($lede)<p class="me-lede">{{ $lede }}</p>@endisset
     @if (count($mine = pulse_my_businesses()))
         <p class="me-biz">

@@ -24,7 +24,7 @@
     min-height: var(--tap);
     color: var(--c-field-ink);
     font-weight: 800;
-    font-size: 1.125rem;
+    font-size: var(--t-sub);
     letter-spacing: -0.02em;
     text-decoration: none;
     flex: none;
@@ -199,7 +199,7 @@ body {
     background: var(--c-signal);
     color: var(--c-on-signal);
     font-family: var(--f-mono);
-    font-size: 0.75rem;
+    font-size: var(--t-mono);
     font-weight: 700;
     line-height: 20px;
     text-align: center;
@@ -380,7 +380,7 @@ body {
     border-radius: var(--r-md);
     color: var(--c-ink);
     font-weight: 700;
-    font-size: 1.0625rem;
+    font-size: var(--t-lead);
     letter-spacing: -0.015em;
     text-decoration: none;
     transition: background var(--d-quick) var(--ease);
@@ -612,7 +612,7 @@ body {
         min-height: 60px;
         padding: 6px 2px;
         color: var(--c-muted);
-        font-size: 0.75rem;
+        font-size: var(--t-mono);
         font-weight: 600;
         text-decoration: none;
     }

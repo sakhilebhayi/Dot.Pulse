@@ -21,6 +21,8 @@
     <div class="fl-hello__say">
         <h1 id="fl-hello-h" class="fl-hello__h">{{ $headline }}</h1>
         <p class="fl-hello__lead">
+            {{-- EA-5 (X-03): the brand logo is the brand; the person is shown as themselves (their photo, else their initials). --}}
+            <x-pulse.avatar class="fl-hello__me" size="sm" :name="$user->name ?? ''" :src="$user?->profile_photo_path ? $user->profile_photo_url : null" />
             <span data-arrival-welcome>Welcome{{ $first !== '' ? ', '.$first : '' }}.@if ($company) You are here for <strong>{{ $company }}</strong>.@endif</span>
             {{ $lead }}
         </p>

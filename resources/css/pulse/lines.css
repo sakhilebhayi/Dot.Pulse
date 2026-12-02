@@ -12,7 +12,7 @@
 }
 
 .ln-big {
-    font-size: 2rem;
+    font-size: var(--t-h1);
     font-weight: 800;
     line-height: 1;
 }
@@ -44,7 +44,7 @@
 }
 
 .ln-subhead {
-    font-size: 1.125rem;
+    font-size: var(--t-sub);
 }
 
 .ln-meta {
@@ -73,7 +73,7 @@
 }
 
 .ln-who--lg {
-    font-size: 1.125rem;
+    font-size: var(--t-sub);
 }
 
 .ln-time {
@@ -316,7 +316,7 @@
     border: 1px solid var(--c-line-strong);
     border-radius: 999px;
     font-family: var(--f-mono);
-    font-size: 0.75rem;
+    font-size: var(--t-mono);
     font-weight: 700;
     line-height: 16px;
 }
@@ -389,7 +389,7 @@
 }
 
 .ln-request__title {
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
 }
 
 .ln-request__title a {
@@ -476,7 +476,7 @@
 }
 
 .ln-report__form h3 {
-    font-size: 1rem;
+    font-size: var(--t-body);
 }
 
 /* ---------- Thread ---------- */
@@ -537,7 +537,7 @@
 
 .ln-context__line .ln-title {
     margin-top: 0;
-    font-size: 1.125rem;
+    font-size: var(--t-sub);
     letter-spacing: -0.015em;
     overflow-wrap: anywhere;
 }
@@ -598,7 +598,7 @@
     align-items: center;
     gap: 8px;
     margin-bottom: 8px;
-    font-size: 1rem;
+    font-size: var(--t-body);
 }
 
 .ln-handover ul {
@@ -1100,7 +1100,7 @@ textarea.ln-composer__text {
 
 .ln-review__top h3 {
     flex: 1 1 auto;
-    font-size: 1rem;
+    font-size: var(--t-body);
 }
 
 .ln-stars {
@@ -1179,12 +1179,12 @@ textarea.ln-composer__text {
 
 .ln-rate strong {
     font-family: var(--f-mono);
-    font-size: 1.125rem;
+    font-size: var(--t-sub);
 }
 
 .ln-rate small {
     color: var(--c-muted);
-    font-size: 0.75rem;
+    font-size: var(--t-mono);
     font-weight: 600;
     line-height: 1.1;
 }

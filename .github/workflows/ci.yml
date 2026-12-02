@@ -6,6 +6,7 @@ name: CI
 #   tests     the PHPUnit suite on in-memory SQLite (phpunit.xml; Vite is faked).
 #   quality   EA-6 O-09: Pint, composer audit, npm audit, and the real Vite build
 #             with the two entries the guest layout needs.
+#   accessibility  EA-5: axe-core (WCAG 2.2 A/AA) on the real pages, both colour schemes, phone and desktop. Blocks a release.
 #   pgsql     EA-6 O-09, informational: every migration on a real PostgreSQL. The
 #             production engine is not confirmed (audit O-04); this job never
 #             blocks a release and becomes a gate once the owner confirms pgsql.
@@ -128,6 +129,56 @@ jobs:
               sys.exit(1)
           print('manifest entries present: resources/css/app.css, resources/js/app.js')
           PY
+
+  # EA-5 (axe as a gate): the real pages signed in as the seeded demo people, in both colour schemes at phone and desktop
+  # width, on a scratch SQLite database. Serious or critical findings, a sideways-scrolling page, a page without one h1 and
+  # a phone control under 24 px fail the run. Playwright and axe are installed here only (--no-save).
+  accessibility:
+    name: Accessibility (axe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          tools: composer:v2
+          coverage: none
+          extensions: sqlite3, pdo_sqlite, mbstring, intl, bcmath, curl, gd, zip
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Prepare the app on a scratch database
+        run: |
+          cp .env.example .env
+          composer install --no-interaction --prefer-dist --no-progress
+          sed -i 's/^APP_ENV=.*/APP_ENV=local/; s/^DB_CONNECTION=.*/DB_CONNECTION=sqlite/; /^DB_DATABASE=/d; /^DB_HOST=/d; /^DB_PORT=/d; /^DB_USERNAME=/d; /^DB_PASSWORD=/d; s#^APP_URL=.*#APP_URL=http://127.0.0.1:8000#; s/^MAIL_MAILER=.*/MAIL_MAILER=array/; s/^QUEUE_CONNECTION=.*/QUEUE_CONNECTION=sync/; s/^SESSION_DRIVER=.*/SESSION_DRIVER=file/; s/^CACHE_STORE=.*/CACHE_STORE=file/; s/^BROADCAST_CONNECTION=.*/BROADCAST_CONNECTION=log/' .env
+          printf 'DB_DATABASE=%s/database/a11y.sqlite\nAPP_DEBUG=false\n' "$GITHUB_WORKSPACE" >> .env
+          touch database/a11y.sqlite
+          php artisan key:generate
+          php artisan migrate --force
+          php artisan db:seed --class=PulseDemoSeeder --force
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Start the app
+        run: |
+          php artisan serve --host=127.0.0.1 --port=8000 > /tmp/serve.log 2>&1 &
+          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8000/up && break; sleep 1; done
+
+      - name: axe scan
+        env:
+          BASE: http://127.0.0.1:8000
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 @axe-core/playwright@4.10.1
+          npx playwright install --with-deps chromium
+          node tests/a11y/axe-pages.mjs
 
   pgsql:
     name: migrations on PostgreSQL (informational)

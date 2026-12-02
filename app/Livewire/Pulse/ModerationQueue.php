@@ -85,6 +85,31 @@ class ModerationQueue extends Component
 
     public ?string $notice = null;
 
+    /** The listings tab: a type, a search word and how many are loaded (M-06; it used to show the 50 oldest and nothing else). */
+    public string $listingType = '';
+
+    public string $listingSearch = '';
+
+    public int $listingShown = 50;
+
+    public function updatedListingType(): void
+    {
+        $this->listingShown = 50;
+        unset($this->listings, $this->listingCounts);
+    }
+
+    public function updatedListingSearch(): void
+    {
+        $this->listingShown = 50;
+        unset($this->listings, $this->listingCounts);
+    }
+
+    public function showMoreListings(): void
+    {
+        $this->listingShown = min(500, $this->listingShown + 50);
+        unset($this->listings);
+    }
+
     public function mount(): void
     {
         $this->authorize('moderate', PulsePost::class);
@@ -169,6 +194,13 @@ class ModerationQueue extends Component
         return $this->heldPosts->mapWithKeys(fn (PulsePost $p) => [$p->id => $this->desk()->postFlags($p)])->all();
     }
 
+    /** How many listings wait in all, per type, for the filter and the tab. Platform moderators only. @return array<string, int> */
+    #[Computed]
+    public function listingCounts(): array
+    {
+        return $this->isPlatform() ? $this->desk()->listingCounts($this->listingSearch) : ['all' => 0, 'offer' => 0, 'role' => 0, 'need' => 0, 'entity' => 0];
+    }
+
     /** Held listings with the reason each is here. Platform moderators only. @return Collection<int, array<string, mixed>> */
     #[Computed]
     public function listings(): Collection
@@ -177,7 +209,7 @@ class ModerationQueue extends Component
             return collect();
         }
 
-        return $this->desk()->listings()->map(fn (array $item) => $item + ['why' => $this->desk()->why($item['model'], $item['author'])]);
+        return $this->desk()->listings($this->listingType ?: null, $this->listingSearch, $this->listingShown)->map(fn (array $item) => $item + ['why' => $this->desk()->why($item['model'], $item['author'])]);
     }
 
     /** Results the ring check flagged: platform moderators only. */
