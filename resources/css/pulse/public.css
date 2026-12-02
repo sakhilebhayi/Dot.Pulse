@@ -213,7 +213,7 @@
 .lp-steps li > strong {
     display: block;
     margin-top: 18px;
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
     font-weight: 800;
     letter-spacing: -0.02em;
 }
@@ -280,7 +280,7 @@
 }
 
 .lp-promises strong {
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
     letter-spacing: -0.02em;
 }
 
@@ -645,7 +645,7 @@
 /* ---------- R-54: the claim page ---------- */
 .au-card .au-code {
     min-height: 48px;
-    font-size: 1.5rem;
+    font-size: var(--t-h2);
     font-weight: 700;
     letter-spacing: 0.3em;
     text-align: center;

@@ -1,7 +1,7 @@
 @php
     $tabs = [
         'held' => ['label' => 'Posts and comments', 'count' => $this->heldPosts->count() + $this->heldComments->count()],
-        'listings' => ['label' => 'Listings', 'count' => $platform ? $this->listings->count() : 0],
+        'listings' => ['label' => 'Listings', 'count' => $platform ? $this->listingCounts['all'] : 0],
         'reports' => ['label' => 'Reports', 'count' => $this->reportCount],
         'lines' => ['label' => 'Messages and reviews', 'count' => $platform ? $this->lineCount : 0],
     ];
@@ -115,8 +115,14 @@
 
     {{-- ------------------------------------------------------------ Listings --}}
     @if ($tab === 'listings' && $platform)
+        @php $counts = $this->listingCounts; @endphp
+        <div class="mq-filter" role="search" aria-label="Filter listings">
+            <div class="mq-filter__field"><x-pulse.field id="listing-search" name="listingSearch" type="search" label="Search by title or name" wire:model.live.debounce.400ms="listingSearch" /></div>
+            <div class="mq-filter__field"><x-pulse.select id="listing-type" name="listingType" label="Kind" wire:model.live="listingType" :options="['' => 'All ('.$counts['all'].')', 'offer' => 'Offers ('.$counts['offer'].')', 'role' => 'Roles ('.$counts['role'].')', 'need' => 'Needs ('.$counts['need'].')', 'entity' => 'Business pages ('.$counts['entity'].')']" /></div>
+        </div>
+
         @if ($this->listings->isEmpty())
-            <x-pulse.empty title="No listings are waiting" text="Offers, roles, needs and business pages the rules held for a person show up here, oldest first." />
+            <x-pulse.empty :title="$listingSearch !== '' || $listingType !== '' ? 'No listing matches' : 'No listings are waiting'" :text="$listingSearch !== '' || $listingType !== '' ? 'Clear the search or choose another kind.' : 'Offers, roles, needs and business pages the rules held for a person show up here, oldest first.'" />
         @else
             <div class="mq-bar">
                 <p class="pk-muted">Oldest first. Holding or removing needs a reason, and the person who made it reads that reason.</p>
@@ -167,6 +173,12 @@
                 @endif
             </article>
         @endforeach
+
+        @php $waitingInView = $listingType !== '' ? $counts[$listingType] : $counts['all']; @endphp
+        @if ($this->listings->count() < $waitingInView)
+            <p class="pk-muted" role="status">Showing {{ $this->listings->count() }} of {{ $waitingInView }}, oldest first.</p>
+            <x-pulse.button variant="quiet" wire:click="showMoreListings">Show 50 more</x-pulse.button>
+        @endif
     @endif
 
     {{-- ------------------------------------------------------------ Reports --}}

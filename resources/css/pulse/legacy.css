@@ -225,7 +225,7 @@
 
 .lg-h {
     margin-bottom: 12px;
-    font-size: 1.0625rem;
+    font-size: var(--t-lead);
 }
 
 .lg-small {
@@ -343,7 +343,7 @@
 }
 
 .lg-post__title {
-    font-size: 1.0625rem;
+    font-size: var(--t-lead);
     font-weight: 700;
     line-height: 1.25;
     overflow-wrap: anywhere;

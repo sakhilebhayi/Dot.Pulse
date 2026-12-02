@@ -30,6 +30,13 @@
     font-size: clamp(2rem, 1.4rem + 2.4vw, 3rem);
 }
 
+/* The tab name is part of the H1 so every Me page has its own title; it reads as a quieter second word. */
+.me-title__tab {
+    margin-inline-start: 0.4em;
+    color: var(--c-muted);
+    font-weight: 500;
+}
+
 .me-lede {
     margin: 8px 0 var(--s-md);
     max-width: 56ch;
@@ -85,7 +92,7 @@
 }
 
 .me-section h3 {
-    font-size: 1.0625rem;
+    font-size: var(--t-lead);
 }
 
 .me-section__head {
@@ -829,7 +836,7 @@
 }
 
 .up-section h2 {
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
 }
 
 .up-prose {
@@ -953,7 +960,7 @@
 
 .jt-head h2,
 .jt-title {
-    font-size: 1.125rem;
+    font-size: var(--t-sub);
 }
 
 .jt-form {

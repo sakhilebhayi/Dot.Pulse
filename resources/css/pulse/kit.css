@@ -245,7 +245,7 @@
     font-family: var(--f-mono);
     font-variant-numeric: tabular-nums;
     font-weight: 700;
-    font-size: 0.9375rem;
+    font-size: var(--t-ui);
     letter-spacing: 0;
     color: var(--c-ink);
 }
@@ -258,7 +258,7 @@
 }
 
 .pk-price--lg {
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
 }
 
 /* Words are not figures: mono is for digits only. */
@@ -281,7 +281,7 @@
     border: 1px solid var(--c-line-strong);
     color: var(--c-ink);
     font-weight: 800;
-    font-size: 0.875rem;
+    font-size: var(--t-ui);
     letter-spacing: -0.02em;
     overflow: hidden;
 }
@@ -296,19 +296,19 @@
 .pk-avatar--sm {
     width: 28px;
     height: 28px;
-    font-size: 0.75rem;
+    font-size: var(--t-mono);
 }
 
 .pk-avatar--lg {
     width: 64px;
     height: 64px;
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
 }
 
 .pk-avatar--xl {
     width: 96px;
     height: 96px;
-    font-size: 1.75rem;
+    font-size: var(--t-h1);
 }
 
 .pk-avatar--entity {
@@ -360,7 +360,7 @@
 }
 
 .pk-beat__title {
-    font-size: 1.3125rem;
+    font-size: var(--t-h3);
     line-height: 1.15;
 }
 
@@ -612,10 +612,8 @@
     transform: scale(0);
 }
 
-.pk-meter.is-pending .pk-meter__reason {
-    opacity: 0;
-    transform: translateY(6px);
-}
+/* EA-5 (Y-01): the reason text and its "Stop using this" button are real content and are never hidden, whatever the drawing is doing:
+   they used to sit at opacity 0 until a scroll observer fired and went back to it after a Livewire update (axe saw invisible text). */
 
 .pk-meter.is-drawn .pk-meter__svg {
     transition: clip-path 760ms var(--ease);
@@ -833,7 +831,7 @@ select.pk-control {
 
 @media (max-width: 859.98px) {
     .pk-control {
-        font-size: 1rem;
+        font-size: var(--t-body);
     }
 }
 
@@ -990,7 +988,7 @@ select.pk-control {
     top: 50%;
     transform: translateY(-50%);
     font-family: var(--f-mono);
-    font-size: 0.75rem;
+    font-size: var(--t-mono);
     font-weight: 700;
     color: var(--c-muted);
 }
@@ -1025,7 +1023,7 @@ select.pk-control {
 }
 
 .pk-empty__title {
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
 }
 
 .pk-empty__text {
@@ -1055,7 +1053,7 @@ select.pk-control {
 
 .pk-stat__value {
     font-family: var(--f-mono);
-    font-size: 1.75rem;
+    font-size: var(--t-h1);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
@@ -1064,7 +1062,7 @@ select.pk-control {
 
 .pk-stat__value--text {
     font-family: var(--f-ui);
-    font-size: 1.25rem;
+    font-size: var(--t-h3);
     font-weight: 700;
     letter-spacing: -0.01em;
 }
@@ -1191,7 +1189,7 @@ select.pk-control {
     background: var(--c-signal);
     color: var(--c-on-signal);
     font-family: var(--f-mono);
-    font-size: 0.75rem;
+    font-size: var(--t-mono);
     font-weight: 700;
     line-height: 18px;
 }
@@ -1474,7 +1472,7 @@ select.pk-control {
 
 .pk-end h2 {
     font-weight: 800;
-    font-size: 1.75rem;
+    font-size: var(--t-h1);
 }
 
 .pk-end p {
@@ -1602,6 +1600,25 @@ body:has(dialog.pk-dialog[open]) {
     .pk-rung a {
         display: inline-block;
         padding-block: 14px;
+    }
+}
+
+/* EA-5 (Y-02): below 860 px these are real 44 px controls, not 24 to 32 px boxes with an invisible halo.
+   The later, more specific rules in lines.css/floor.css/me.css set smaller heights, so this block is repeated at their weight. */
+@media (max-width: 859.98px) {
+    .ln-msg__tools .ln-linkbtn,
+    .ln-details > summary,
+    .fl-back,
+    .up-back,
+    .bz-chosen button,
+    .ln-head .ln-linkbtn {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--tap);
+    }
+
+    .bz-chosen button {
+        padding-inline: 10px;
     }
 }
 
@@ -1736,11 +1753,34 @@ body:has(dialog.pk-dialog[open]) {
     border-radius: var(--r-sm);
     color: var(--c-muted);
     font-family: var(--f-mono);
-    font-size: 0.75rem;
+    font-size: var(--t-mono);
 }
 
 /* A field's label is as wide as its words, not the column, so a narrow control (the 200px number field) is not out-measured by its own label. */
 .pk-field > label {
     width: fit-content;
     max-width: 100%;
+}
+
+/* EA-5 (M-06): the listings desk filter. */
+.mq-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-md);
+    margin-block: var(--s-md);
+}
+
+.mq-filter__field {
+    display: grid;
+    gap: 4px;
+    flex: 1 1 14rem;
+    font-size: var(--t-small);
+    font-weight: 600;
+}
+
+/* EA-5: a link inside running hint text is told apart by more than colour (WCAG 1.4.1). */
+.pk-field__hint a {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
 }
