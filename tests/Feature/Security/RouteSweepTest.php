@@ -33,6 +33,9 @@ class RouteSweepTest extends TestCase
         'health/status',
         // R-54: the shared sign-in package's routes (they 404 until DOTSSO_ENABLED) and the knock-in entry that remembers a page.
         'sso/login', 'sso/callback', 'sso/logout', 'sso/claim', 'sso/claim/resend', 'sso/claim/cancel', 'sso/backchannel-logout', 'enter',
+        // R-81: the Dot Connect package's routes. Server to server only: every one answers 404 unless DOTCONNECT_ENABLED, and
+        // needs a pass InfoDot signed for Dot.Pulse (no session, no cookie; throttled).
+        'api/connect/v1/events', 'api/connect/v1/health', 'api/connect/v1/summary', 'api/connect/v1/records', 'api/connect/v1/open',
         'b/{entity}', 'media/{mediaFile}/{size?}', 'pulse/digest/unsubscribe/{user}', 'sanctum/csrf-cookie',
         'register', 'storage/{path}', 'livewire/update', 'livewire/upload-file', 'livewire/preview-file/{filename}',
         'livewire/livewire.js', 'livewire/livewire.min.js', 'livewire/livewire.min.js.map', 'broadcasting/auth', 'dev/kit', 'dev/floor', 'dev/login/{who}', 'dev/logout', 'dev/login-b/{id}', 'dev/boom-b', 'dev/login/{who}', 'dev/logout', '_boost/browser-logs',
