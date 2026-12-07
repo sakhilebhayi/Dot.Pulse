@@ -7,6 +7,7 @@ use App\Providers\HealthCheckServiceProvider;
 use App\Providers\JetstreamServiceProvider;
 use App\Providers\PulseEntitiesServiceProvider;
 use App\Providers\PulseShellServiceProvider;
+use Dot\Connect\DotConnectServiceProvider;
 use Dot\SsoClient\DotSsoServiceProvider;
 
 return [
@@ -19,4 +20,5 @@ return [
     PulseEntitiesServiceProvider::class,
     PulseShellServiceProvider::class,
     DotSsoServiceProvider::class,
+    DotConnectServiceProvider::class,
 ];

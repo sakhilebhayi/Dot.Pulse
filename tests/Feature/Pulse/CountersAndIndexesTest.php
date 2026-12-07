@@ -211,6 +211,8 @@ class CountersAndIndexesTest extends TestCase
         // R-41 migrations (2026_11_*) sit on top of those three, so they roll back first.
         $r41 = count(glob(database_path('migrations/2026_11_*.php'))) + count(glob(database_path('migrations/2026_12_*.php'))) + count(glob(base_path('packages/dot-sso-client/database/migrations/2026_11_*.php')));
         // R-54: the shared sign-in package's own migration (dotsso tables) is part of the 2026_11 stack too.
+        // R-81: so is the Dot Connect package's (dotconnect_events, 2026_12).
+        $r41 += count(glob(base_path('packages/dot-connect/database/migrations/2026_12_*.php')));
         $this->artisan('migrate:rollback', ['--step' => 3 + $r41])->assertSuccessful();
         $this->assertFalse(Schema::hasColumn('teams', 'infodot_team_uuid'));
         $this->assertFalse(Schema::hasTable('community_join_requests'));
