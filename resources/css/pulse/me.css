@@ -995,3 +995,10 @@
     color: var(--c-ink-2);
     font-size: var(--t-ui);
 }
+
+/* Links inside a sentence are underlined, so colour is never the only sign of a link. */
+.me-section__text a,
+.me-flow__small a {
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+}
