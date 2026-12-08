@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Laravel\Fortify\Features;
+use Laravel\Jetstream\Jetstream;
 
 // R-50: every signed-in group carries EnsureCompanyEntitled right after sign-in and before the welcome-flow redirect.
 // Sends a signed-in person through the short welcome flow once, on any page that carries it. Left off on purpose:
@@ -55,6 +56,12 @@ Route::get('/enter', function (Request $request) {
 
     return redirect()->route('dotsso.login');
 })->middleware('throttle:60,1,pulse-enter')->name('pulse.enter');
+
+// The cookie policy. Jetstream serves the terms and the privacy policy (terms.show, policy.show) from resources/markdown;
+// it has no cookie page, so this one reads cookies.md the same way.
+Route::get('/cookies', fn () => view('cookies', [
+    'cookies' => Str::markdown((string) file_get_contents(Jetstream::localizedMarkdownPath('cookies.md'))),
+]))->name('cookies');
 
 // Signed-in people land on the Floor; everyone else sees the front page.
 Route::get('/', fn () => auth()->check() ? redirect()->route('floor') : view('welcome'));

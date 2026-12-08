@@ -47,6 +47,7 @@
             </label>
             @error('adult')<p class="pk-field__error" id="adult-error"><x-pulse.icon name="alert" :size="16" /><span>{{ $message }}</span></p>@enderror
             <p class="me-flow__small">Under 18? Pulse is not for you yet, and that is the right answer. Come back when you are.</p>
+            <p class="me-flow__small">How Pulse handles your information is in the <a href="{{ route('policy.show') }}" target="_blank" rel="noopener">privacy policy</a>, and the rules are in the <a href="{{ route('terms.show') }}" target="_blank" rel="noopener">terms of service</a>. Both open in a new tab.</p>
 
         @elseif ($key === 'you')
             <h1 class="me-flow__q" tabindex="-1">What do you do?</h1>
