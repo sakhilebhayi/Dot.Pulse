@@ -11,7 +11,7 @@
 
     <section class="pk-card me-section" aria-labelledby="pv-ledger">
         <h2 id="pv-ledger">What you have said yes to</h2>
-        <p class="me-section__text">Built live from your real settings, so it cannot drift from what Pulse does. One tap takes any of it back. The full notice is in the <a href="{{ route('policy.show') }}">privacy policy</a>.</p>
+        <p class="me-section__text">Built live from your real settings, so it cannot drift from what Pulse does. One tap takes any of it back. The full notice is in the <a href="{{ route('policy.show') }}">privacy policy</a>, and how to block, report and reach us is under <a href="{{ route('help') }}">help and safety</a>.</p>
         @if (count($ledger) === 0)
             <x-pulse.empty title="Nothing is switched on." text="Nobody can find you, nobody new can message you, and Pulse sends no summary. Pulse only relies on what you turn on." />
         @else

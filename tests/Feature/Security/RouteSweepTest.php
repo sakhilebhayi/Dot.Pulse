@@ -38,6 +38,8 @@ class RouteSweepTest extends TestCase
         'api/connect/v1/events', 'api/connect/v1/health', 'api/connect/v1/summary', 'api/connect/v1/records', 'api/connect/v1/open',
         // PULSE-05: the privacy policy, terms and cookie policy. Fixed wording, read by anyone, no personal data.
         'privacy-policy', 'terms-of-service', 'cookies',
+        // PULSE-07: help and safety. Fixed wording, no personal data.
+        'help',
         'b/{entity}', 'media/{mediaFile}/{size?}', 'pulse/digest/unsubscribe/{user}', 'sanctum/csrf-cookie',
         'register', 'storage/{path}', 'livewire/update', 'livewire/upload-file', 'livewire/preview-file/{filename}',
         'livewire/livewire.js', 'livewire/livewire.min.js', 'livewire/livewire.min.js.map', 'broadcasting/auth', 'dev/kit', 'dev/floor', 'dev/login/{who}', 'dev/logout', 'dev/login-b/{id}', 'dev/boom-b', 'dev/login/{who}', 'dev/logout', '_boost/browser-logs',

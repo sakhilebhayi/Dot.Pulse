@@ -63,6 +63,11 @@ Route::get('/cookies', fn () => view('cookies', [
     'cookies' => Str::markdown((string) file_get_contents(Jetstream::localizedMarkdownPath('cookies.md'))),
 ]))->name('cookies');
 
+// Help and safety (PULSE-07): how to block, report and stay safe, and where to write. Public, fixed wording.
+Route::get('/help', fn () => view('help', [
+    'help' => Str::markdown((string) file_get_contents(Jetstream::localizedMarkdownPath('help.md'))),
+]))->name('help');
+
 // Signed-in people land on the Floor; everyone else sees the front page.
 Route::get('/', fn () => auth()->check() ? redirect()->route('floor') : view('welcome'));
 

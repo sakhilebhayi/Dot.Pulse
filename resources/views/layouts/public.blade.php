@@ -27,6 +27,7 @@
     <footer class="lp-foot">
         <div class="pub-wrap">
             <span>Dot.Pulse is part of the Dot ecosystem.</span>
+            <a href="{{ route('help') }}">Help and safety</a>
             @if (Route::has('terms.show'))<a href="{{ route('terms.show') }}">Terms of service</a>@endif
             @if (Route::has('policy.show'))<a href="{{ route('policy.show') }}">Privacy policy</a>@endif
             <a href="{{ route('cookies') }}">Cookie policy</a>
