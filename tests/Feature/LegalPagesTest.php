@@ -30,9 +30,17 @@ class LegalPagesTest extends TestCase
             ->assertSee('href="'.route('cookies').'"', false);
     }
 
+    /** PULSE-07: people with a safety or account problem had nowhere to go. */
+    public function test_the_help_page_opens_signed_out_and_is_linked_from_the_footer(): void
+    {
+        $this->get('/help')->assertOk()->assertSee('Help and safety')->assertSee('Block someone')
+            ->assertSee('Report something')->assertSee('support@infodot.co.za')->assertSee('10111');
+        $this->get('/')->assertOk()->assertSee('href="'.route('help').'"', false);
+    }
+
     public function test_links_inside_the_legal_pages_lead_to_pages_that_exist(): void
     {
-        foreach (['/privacy-policy', '/terms-of-service', '/cookies'] as $page) {
+        foreach (['/privacy-policy', '/terms-of-service', '/cookies', '/help'] as $page) {
             preg_match_all('/href="(\/[a-z\-\/]*)"/', $this->get($page)->getContent(), $found);
             foreach (array_unique($found[1]) as $path) {
                 $status = $this->get($path)->getStatusCode();
