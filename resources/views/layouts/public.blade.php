@@ -29,6 +29,7 @@
             <span>Dot.Pulse is part of the Dot ecosystem.</span>
             @if (Route::has('terms.show'))<a href="{{ route('terms.show') }}">Terms of service</a>@endif
             @if (Route::has('policy.show'))<a href="{{ route('policy.show') }}">Privacy policy</a>@endif
+            <a href="{{ route('cookies') }}">Cookie policy</a>
             <a class="lp-foot__right" href="{{ pulse_infodot_url() }}">InfoDot</a>
         </div>
     </footer>

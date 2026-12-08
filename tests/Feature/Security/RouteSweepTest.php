@@ -36,6 +36,8 @@ class RouteSweepTest extends TestCase
         // R-81: the Dot Connect package's routes. Server to server only: every one answers 404 unless DOTCONNECT_ENABLED, and
         // needs a pass InfoDot signed for Dot.Pulse (no session, no cookie; throttled).
         'api/connect/v1/events', 'api/connect/v1/health', 'api/connect/v1/summary', 'api/connect/v1/records', 'api/connect/v1/open',
+        // PULSE-05: the privacy policy, terms and cookie policy. Fixed wording, read by anyone, no personal data.
+        'privacy-policy', 'terms-of-service', 'cookies',
         'b/{entity}', 'media/{mediaFile}/{size?}', 'pulse/digest/unsubscribe/{user}', 'sanctum/csrf-cookie',
         'register', 'storage/{path}', 'livewire/update', 'livewire/upload-file', 'livewire/preview-file/{filename}',
         'livewire/livewire.js', 'livewire/livewire.min.js', 'livewire/livewire.min.js.map', 'broadcasting/auth', 'dev/kit', 'dev/floor', 'dev/login/{who}', 'dev/logout', 'dev/login-b/{id}', 'dev/boom-b', 'dev/login/{who}', 'dev/logout', '_boost/browser-logs',
