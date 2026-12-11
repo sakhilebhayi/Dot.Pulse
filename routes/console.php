@@ -27,6 +27,8 @@ Schedule::command('pulse:lines:sweep')->hourly()->withoutOverlapping(55);
 Schedule::command('pulse:index')->hourly()->withoutOverlapping(55);
 Schedule::command('pulse:match')->everyTenMinutes()->withoutOverlapping(15);
 Schedule::command('pulse:digest')->hourly()->withoutOverlapping(55);
+// Digital office, O5: who waits on each company in Dot.Pulse, sent to its InfoDot office every hour.
+Schedule::command('pulse:report-activity')->hourlyAt(17)->withoutOverlapping()->onOneServer();
 Schedule::command('pulse:expire')->hourly()->withoutOverlapping(55);
 // --- end R-41 discovery (D2) ---
 // --- R-41 hardening ---

@@ -39,5 +39,7 @@ return [
         'pulse:digest',
         'pulse:expire',
         'pulse:lines:sweep',
+        // Digital office, O5: tells each company's InfoDot office who is waiting on it (it notifies people there).
+        'pulse:report-activity',
     ],
 ];
