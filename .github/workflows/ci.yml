@@ -107,7 +107,7 @@ jobs:
         # EA-8 (S-7): a known advisory in the lock file now fails the run (it was report-only; the lock file is clean).
         run: composer audit --locked --no-interaction
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
           cache: npm
@@ -150,7 +150,7 @@ jobs:
           extensions: sqlite3, pdo_sqlite, mbstring, intl, bcmath, curl, gd, zip
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "22"
 
