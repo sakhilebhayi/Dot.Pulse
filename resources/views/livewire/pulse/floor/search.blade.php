@@ -4,8 +4,7 @@
     <form class="fl-search__bar" role="search" wire:submit="submit" x-on:submit="open = false">
         <div class="fl-search__field">
             <label for="fl-q" class="sr-only">Search the floor</label>
-            <x-pulse.icon name="search" :size="18" />
-            <input id="fl-q" type="search" class="pk-control" name="q" wire:model.live.debounce.300ms="q" x-on:input="open = true" x-on:keydown.enter="open = false" placeholder="Search offers, needs, roles, businesses" autocomplete="off" autofocus aria-describedby="fl-q-hint">
+            <input id="fl-q" type="search" class="dsr-filter" name="q" wire:model.live.debounce.300ms="q" x-on:input="open = true" x-on:keydown.enter="open = false" placeholder="Search offers, needs, roles, businesses" autocomplete="off" autofocus aria-describedby="fl-q-hint">
             <p id="fl-q-hint" class="sr-only">Results update as you type.</p>
         </div>
         <x-pulse.button variant="primary" type="submit">Search</x-pulse.button>

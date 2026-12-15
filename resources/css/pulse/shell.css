@@ -152,14 +152,6 @@ body {
     --dsr-text-2: var(--c-ink-2);
     --dsr-text-3: var(--c-muted);
     --dsr-radius-panel: var(--r-md);
-    /* the package derives these from the tokens above on :root, so they are restated here to follow the body values */
-    --dsr-filter-radius: var(--r-md);
-    --dsr-filter-bg: var(--c-sheet);
-    --dsr-filter-ink: var(--c-ink);
-    --dsr-filter-placeholder: var(--c-muted);
-    --dsr-filter-border: var(--c-line-strong);
-    --dsr-filter-border-hover: var(--c-muted);
-    --dsr-filter-border-focus: var(--c-ink);
 }
 
 

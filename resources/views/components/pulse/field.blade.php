@@ -15,7 +15,8 @@
     $controlAttrs = [
         'id' => $id,
         'name' => $name,
-        'class' => 'pk-control',
+        // A search box is the Dot search pill (dot-ui .dsr-filter; owner, 2026-12-15: every search box looks like the header's).
+        'class' => $as === 'input' && $type === 'search' ? 'dsr-filter' : 'pk-control',
         'aria-invalid' => $err ? 'true' : null,
         'aria-describedby' => $described ?: null,
     ];
