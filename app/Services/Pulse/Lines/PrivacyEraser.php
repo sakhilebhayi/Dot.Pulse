@@ -212,11 +212,13 @@ class PrivacyEraser
 
         // EA-2 (D-04): in every kind of notification other people hold (a follow, a join request), not only a line notice.
         // EA-8 (F-3): the name is replaced as a whole name only (not inside "Algorithm" or "Alan"), and the LIKE is just a
-        // wide first filter (%, _ and the escape character are dropped from it, since the replacement below decides).
-        $needle = str_replace(['%', '_', '\\'], '', $forms[0] ?? $name);
+        // wide first filter: every form the name can be stored in ("Zo\u00eb"), with any one character for the escape
+        // character, which databases read differently. The replacement below decides.
+        $needles = array_unique(array_map(fn (string $form) => '%'.str_replace(['%', '\\'], '_', $form).'%', $forms));
         $patterns = array_map(fn (string $form) => '/(?<![\p{L}\p{N}])'.preg_quote($form, '/').'(?![\p{L}\p{N}])/u', $forms);
 
-        DB::table('notifications')->where('notifiable_id', '!=', $user->id)->where('data', 'like', '%'.$needle.'%')
+        DB::table('notifications')->where('notifiable_id', '!=', $user->id)
+            ->where(fn ($q) => collect($needles)->each(fn (string $needle) => $q->orWhere('data', 'like', $needle)))
             ->orderBy('id')->chunkById(200, function ($rows) use ($patterns, $replacement) {
                 foreach ($rows as $row) {
                     $data = preg_replace($patterns, $replacement, (string) $row->data);
