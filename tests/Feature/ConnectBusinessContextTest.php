@@ -276,7 +276,7 @@ class ConnectBusinessContextTest extends BusinessTestCase
     /** @return list<string> the statements that removed a membership row while $work ran */
     private function membershipRemovals(callable $work): array
     {
-        return array_values(array_filter($this->writesDuring($work), fn (string $sql) => preg_match('/^\s*delete from "team_user"/i', $sql) === 1));
+        return array_values(array_filter($this->writesDuring($work), fn (string $sql) => preg_match('/^\s*delete from ["`]team_user["`]/i', $sql) === 1));
     }
 
     /** The sync, counted: how many times anything asked it to change a membership. */

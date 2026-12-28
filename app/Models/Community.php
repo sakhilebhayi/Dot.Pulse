@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\TakeTurns;
 use Database\Factories\CommunityFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -9,7 +10,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Visibility lives here and nowhere else.
@@ -152,7 +152,7 @@ class Community extends Model
      */
     public function addMember(User $user, string $role = 'member'): bool
     {
-        return DB::transaction(function () use ($user, $role) {
+        return TakeTurns::on($this, function () use ($user, $role) {
             $membership = CommunityMembership::firstOrCreate(
                 ['community_id' => $this->id, 'user_id' => $user->id],
                 ['role' => $role],
@@ -173,7 +173,7 @@ class Community extends Model
      */
     public function removeMember(User $user): bool
     {
-        return DB::transaction(function () use ($user) {
+        return TakeTurns::on($this, function () use ($user) {
             $deleted = CommunityMembership::where('community_id', $this->id)
                 ->where('user_id', $user->id)
                 ->delete();

@@ -115,6 +115,9 @@ return new class extends Migration
 
     public function down(): void
     {
+        // MariaDB does not let go of an index that a reference leans on while it checks references.
+        Schema::disableForeignKeyConstraints();
+
         if (in_array(DB::connection()->getDriverName(), ['sqlite', 'pgsql'], true)) {
             DB::statement('DROP INDEX IF EXISTS '.self::PARTIAL);
             DB::statement('DROP INDEX IF EXISTS '.self::CREATED);
@@ -143,5 +146,7 @@ return new class extends Migration
                 }
             }
         }
+
+        Schema::enableForeignKeyConstraints();
     }
 };

@@ -8,6 +8,7 @@ use Database\Seeders\PulseDemoSeeder;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\KnowsTheDatabase;
 use Tests\TestCase;
 
 /**
@@ -17,6 +18,7 @@ use Tests\TestCase;
  */
 class QueryBudgetTest extends TestCase
 {
+    use KnowsTheDatabase;
     use RefreshDatabase;
 
     /** @return list<string> the SQL of every query one GET runs (after one warm-up request) */
@@ -45,12 +47,12 @@ class QueryBudgetTest extends TestCase
             $user = User::query()->where('email', PulseDemoSeeder::email($key))->firstOrFail();
 
             $lines = $this->queriesFor($user, '/lines');
-            $membership = array_filter($lines, fn ($s) => str_starts_with($s, 'select "entity_id" from "pulse_entity_members" where "user_id"'));
+            $membership = array_filter($lines, fn ($s) => str_starts_with(self::plainSql($s), 'select "entity_id" from "pulse_entity_members" where "user_id"'));
             $this->assertLessThanOrEqual(1, count($membership), "{$key}: the pages they answer for are looked up once per request");
             $this->assertLessThanOrEqual(36, count($lines), "{$key}: /lines ran ".count($lines).' queries');
 
             $business = $this->queriesFor($user, '/b/'.$page->slug);
-            $stats = array_filter($business, fn ($s) => str_contains($s, 'from "pulse_conversations" where "entity_id" = ? and "status" not in (?)'));
+            $stats = array_filter($business, fn ($s) => str_contains(self::plainSql($s), 'from "pulse_conversations" where "entity_id" = ? and "status" not in (?)'));
             $this->assertLessThanOrEqual(5, count($stats), "{$key}: the page's stats are gathered once");
             $this->assertEmpty(array_filter($business, fn ($s) => str_contains($s, 'sqlite_master')), 'no schema lookups on a warm process');
             $this->assertLessThanOrEqual(38, count($business), "{$key}: /b/{slug} ran ".count($business).' queries');

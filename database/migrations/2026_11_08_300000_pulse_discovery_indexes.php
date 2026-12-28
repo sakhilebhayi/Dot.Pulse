@@ -65,6 +65,9 @@ return new class extends Migration
 
     public function down(): void
     {
+        // MariaDB does not let go of an index that a reference leans on while it checks references.
+        Schema::disableForeignKeyConstraints();
+
         foreach ($this->indexes as $table => $indexes) {
             if (! Schema::hasTable($table)) {
                 continue;
@@ -77,5 +80,7 @@ return new class extends Migration
             }
         }
         // age_confirmed_at is deliberately left in place: another migration may own it by now.
+
+        Schema::enableForeignKeyConstraints();
     }
 };

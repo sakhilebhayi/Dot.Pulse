@@ -10,6 +10,7 @@ use App\Services\CommentModeration;
 use App\Services\ModerationActions;
 use App\Services\Pulse\Lines\BlockService;
 use App\Support\PulseThrottle;
+use App\Support\TakeTurns;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -135,7 +136,7 @@ class PostShow extends Component
         $this->validate(['newCommentBody' => 'required|string|min:1|max:5000']);
         $hold = $this->moderation()->mustHold(auth()->user(), $this->newCommentBody, 'newCommentBody');
 
-        $comment = DB::transaction(function () use ($hold) {
+        $comment = TakeTurns::on($this->post, function () use ($hold) {
             $comment = $this->post->comments()->create([
                 'user_id' => auth()->id(),
                 'body' => $this->newCommentBody,
@@ -196,7 +197,7 @@ class PostShow extends Component
         $parent = $this->findComment($parentId);
         $hold = $this->moderation()->mustHold(auth()->user(), $this->replyBody, 'replyBody');
 
-        $reply = DB::transaction(function () use ($parent, $hold) {
+        $reply = TakeTurns::on($this->post, function () use ($parent, $hold) {
             $reply = $parent->replies()->create([
                 'pulse_post_id' => $this->post->id,
                 'user_id' => auth()->id(),
@@ -278,7 +279,7 @@ class PostShow extends Component
             return;
         }
 
-        DB::transaction(function () use ($comment) {
+        TakeTurns::on($this->post, function () use ($comment) {
             PulseComment::where('pulse_post_id', $this->post->id)
                 ->where('is_solution', true)
                 ->update(['is_solution' => false]);

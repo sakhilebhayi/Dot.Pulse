@@ -7,9 +7,9 @@ use App\Models\PulseEntityInvitation;
 use App\Models\PulseEntityMember;
 use App\Models\User;
 use App\Services\Pulse\Lines\Notifier;
+use App\Support\TakeTurns;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -131,7 +131,7 @@ class InvitationService
             throw new AuthorizationException;
         }
 
-        DB::transaction(function () use ($invitation, $entity, $user) {
+        TakeTurns::on($entity, function () use ($invitation, $entity, $user) {
             $exists = PulseEntityMember::query()->where('entity_id', $entity->id)->where('user_id', $user->id)->exists();
 
             if (! $exists) {

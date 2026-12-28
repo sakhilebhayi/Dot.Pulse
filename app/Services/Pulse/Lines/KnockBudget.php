@@ -86,8 +86,8 @@ class KnockBudget
         return max(0, $cap - $row->spent);
     }
 
-    /** The row for this window, created on first use and rolled over when the window has ended. */
-    private function row(User $u): PulseKnockBudget
+    /** The row for this window, created on first use and rolled over when the window has ended. First contacts take turns on it. */
+    public function row(User $u): PulseKnockBudget
     {
         $row = PulseKnockBudget::query()->where('user_id', $u->id)->first();
 

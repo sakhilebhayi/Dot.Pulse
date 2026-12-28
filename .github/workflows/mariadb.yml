@@ -126,7 +126,7 @@ jobs:
           [ ! -s odd.txt ]
       - name: Six at once in the same line, page, post or door
         if: ${{ !cancelled() }}
-        run: for _ in 1 2; do APP_ENV=testing DB_CONNECTION=mysql DB_DATABASE=pulse php tests/fixtures/lines-race.php || BAD=1; done; [ -z "$BAD" ]
+        run: BAD=; for _ in 1 2; do APP_ENV=testing DB_CONNECTION=mysql DB_DATABASE=pulse php tests/fixtures/lines-race.php || BAD=1; done; [ -z "$BAD" ]
       - name: The database itself refuses to change the record of actions
         if: ${{ !cancelled() }}
         run: |

@@ -12,11 +12,13 @@ use App\Services\Pulse\Lines\LineService;
 use App\Services\Pulse\Operator\Metrics;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\Support\DiscoveryFixtures;
+use Tests\Support\KnowsTheDatabase;
 use Tests\Support\LinesFixtures;
 use Tests\TestCase;
 
@@ -28,6 +30,7 @@ use Tests\TestCase;
 class PerformanceGuardTest extends TestCase
 {
     use DiscoveryFixtures;
+    use KnowsTheDatabase;
     use LinesFixtures;
     use RefreshDatabase;
 
@@ -128,7 +131,7 @@ class PerformanceGuardTest extends TestCase
         DB::flushQueryLog();
         DB::enableQueryLog();
         PulseConversation::query()->visibleTo($owner)->count();
-        $sql = collect(DB::getQueryLog())->last()['query'];
+        $sql = self::plainSql(collect(DB::getQueryLog())->last()['query']);
         DB::disableQueryLog();
 
         $this->assertStringNotContainsString('select "entity_id" from "pulse_entity_members"', $sql, 'a sub-select in the OR forces a scan of every line');
@@ -328,6 +331,9 @@ class PerformanceGuardTest extends TestCase
             $this->assertTrue(Schema::hasIndex($table, $index));
         }
         $this->assertTrue(Schema::hasIndex('pulse_profiles', ['user_id'], 'unique'));
+
+        // Changing tables ends the transaction this test is undone with on MariaDB: the next test starts from new tables.
+        RefreshDatabaseState::$migrated = $this->onSqlite();
     }
 
     public function test_the_performance_migration_keeps_going_when_a_profile_is_already_duplicated(): void
@@ -344,5 +350,8 @@ class PerformanceGuardTest extends TestCase
 
         $this->assertFalse(Schema::hasIndex('pulse_profiles', ['user_id'], 'unique'));
         $this->assertTrue(Schema::hasIndex('pulse_profiles', ['user_id']), 'a plain index keeps the lookup fast');
+
+        // Changing tables ends the transaction this test is undone with on MariaDB: the next test starts from new tables.
+        RefreshDatabaseState::$migrated = $this->onSqlite();
     }
 }

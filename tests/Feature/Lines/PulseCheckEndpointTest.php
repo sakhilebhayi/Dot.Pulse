@@ -5,11 +5,13 @@ namespace Tests\Feature\Lines;
 use App\Services\Pulse\Lines\LineService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\KnowsTheDatabase;
 use Tests\Support\LinesFixtures;
 use Tests\TestCase;
 
 class PulseCheckEndpointTest extends TestCase
 {
+    use KnowsTheDatabase;
     use LinesFixtures;
     use RefreshDatabase;
 
@@ -78,7 +80,7 @@ class PulseCheckEndpointTest extends TestCase
 
         $this->getJson('/api/pulse/pulse-check')->assertOk();
 
-        $pulse = collect(DB::getQueryLog())->filter(fn ($q) => preg_match('/from "(pulse_conversations|notifications)"/', $q['query']));
+        $pulse = collect(DB::getQueryLog())->filter(fn ($q) => preg_match('/from "(pulse_conversations|notifications)"/', self::plainSql($q['query'])));
         // The three counts are sub-selects of one statement; the only other read is the list of pages the person answers for.
         $this->assertCount(1, $pulse, $pulse->pluck('query')->implode("\n"));
         $this->assertTrue($pulse->every(fn ($q) => str_contains($q['query'], 'count(*)')), 'counts only, no rows hydrated');

@@ -5,6 +5,7 @@ namespace App\Services\Pulse\Entities;
 use App\Models\PulseEntity;
 use App\Models\PulseNeed;
 use App\Models\User;
+use App\Support\TakeTurns;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -24,23 +25,28 @@ class NeedService
     {
         AnonymousGuard::assertNeedAllowed($by);
 
-        $max = (int) config('pulse.entities.max_open_needs', 10);
-
-        if (PulseNeed::query()->where('user_id', $by->id)->where('status', 'open')->count() >= $max) {
-            throw ValidationException::withMessages(['title' => "You can have {$max} open needs at a time. Close one to add another."]);
-        }
-
         $clean = $this->validated($data, $by, creating: true);
         $decision = $this->gate->decide($by, $this->text($clean), ['kind' => 'need']);
 
-        $need = new PulseNeed($clean);
-        $need->forceFill([
-            'user_id' => $by->id,
-            'status' => 'open',
-            ...$this->gate->stamp($decision),
-            'published_at' => now(),
-            'expires_at' => $clean['expires_at'] ?? now()->addDays((int) config('pulse.entities.need_ttl_days', 30)),
-        ])->save();
+        // In turn, so the limit on open needs holds.
+        $need = TakeTurns::on($by, function () use ($by, $clean, $decision) {
+            $max = (int) config('pulse.entities.max_open_needs', 10);
+
+            if (PulseNeed::query()->where('user_id', $by->id)->where('status', 'open')->count() >= $max) {
+                throw ValidationException::withMessages(['title' => "You can have {$max} open needs at a time. Close one to add another."]);
+            }
+
+            $need = new PulseNeed($clean);
+            $need->forceFill([
+                'user_id' => $by->id,
+                'status' => 'open',
+                ...$this->gate->stamp($decision),
+                'published_at' => now(),
+                'expires_at' => $clean['expires_at'] ?? now()->addDays((int) config('pulse.entities.need_ttl_days', 30)),
+            ])->save();
+
+            return $need;
+        });
 
         Audit::record($by, 'need.create', $need, ['moderation' => $need->moderation, 'source' => $decision['source']]);
 
@@ -86,16 +92,18 @@ class NeedService
         $this->guardEditable($n);
         AnonymousGuard::assertNeedAllowed($by);
 
-        $max = (int) config('pulse.entities.max_open_needs', 10);
+        TakeTurns::on($by, function () use ($by, $n) {
+            $max = (int) config('pulse.entities.max_open_needs', 10);
 
-        if ($n->status !== 'open' && PulseNeed::query()->where('user_id', $by->id)->where('status', 'open')->count() >= $max) {
-            throw ValidationException::withMessages(['title' => "You can have {$max} open needs at a time. Close one first."]);
-        }
+            if ($n->status !== 'open' && PulseNeed::query()->where('user_id', $by->id)->where('status', 'open')->count() >= $max) {
+                throw ValidationException::withMessages(['title' => "You can have {$max} open needs at a time. Close one first."]);
+            }
 
-        $n->forceFill([
-            'status' => 'open',
-            'expires_at' => now()->addDays((int) config('pulse.entities.need_ttl_days', 30)),
-        ])->save();
+            $n->forceFill([
+                'status' => 'open',
+                'expires_at' => now()->addDays((int) config('pulse.entities.need_ttl_days', 30)),
+            ])->save();
+        });
 
         Audit::record($by, 'need.reopen', $n);
 

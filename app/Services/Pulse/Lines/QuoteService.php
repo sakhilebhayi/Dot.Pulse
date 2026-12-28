@@ -8,8 +8,9 @@ use App\Models\PulseNeed;
 use App\Models\PulseOffer;
 use App\Models\PulseQuote;
 use App\Models\User;
+use App\Support\TakeTurns;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -78,25 +79,25 @@ class QuoteService
 
         $described = Context::describe($context);
 
-        // The cap of three is per thing asked about, not per request: a second request for the same need or offer cannot
-        // widen the circle, and a business that already has a live request for it is not asked again.
-        $asked = PulseConversation::query()
-            ->where('initiator_id', $from->id)->where('kind', 'quote')
-            ->where('context_type', $described['type'])->where('context_id', $described['id'])
-            ->whereIn('status', [PulseConversation::REQUESTED, PulseConversation::OPEN])
-            ->pluck('entity_id')->map(fn ($id) => (int) $id)->unique();
-
-        if ($asked->intersect($ids)->isNotEmpty()) {
-            throw LineException::because('exists', 'You already asked one of those businesses about this. Wait for their answer or close that request first.');
-        }
-
-        if ($asked->merge($ids)->unique()->count() > self::MAX_PROVIDERS) {
-            throw LineException::because('limit', 'Three is the most for one request, counting the businesses you already asked about this. Close one before you ask another.');
-        }
-
         $group = (string) Str::uuid();
 
-        $conversations = DB::transaction(function () use ($from, $ids, $card, $described, $group, $stranger) {
+        $conversations = TakeTurns::on($this->budget->row($from), function () use ($from, $ids, $card, $described, $group, $stranger) {
+            // The cap of three is per thing asked about, not per request: a second request for the same need or offer cannot
+            // widen the circle, and a business that already has a live request for it is not asked again.
+            $asked = PulseConversation::query()
+                ->where('initiator_id', $from->id)->where('kind', 'quote')
+                ->where('context_type', $described['type'])->where('context_id', $described['id'])
+                ->whereIn('status', [PulseConversation::REQUESTED, PulseConversation::OPEN])
+                ->pluck('entity_id')->map(fn ($id) => (int) $id)->unique();
+
+            if ($asked->intersect($ids)->isNotEmpty()) {
+                throw LineException::because('exists', 'You already asked one of those businesses about this. Wait for their answer or close that request first.');
+            }
+
+            if ($asked->merge($ids)->unique()->count() > self::MAX_PROVIDERS) {
+                throw LineException::because('limit', 'Three is the most for one request, counting the businesses you already asked about this. Close one before you ask another.');
+            }
+
             if ($stranger) {
                 $this->budget->spend($from); // one knock for the whole request, not one per business
             }
@@ -181,7 +182,7 @@ class QuoteService
 
         $first = $c->status === PulseConversation::REQUESTED;
 
-        $quote = DB::transaction(function () use ($c, $data, $offerId, $first, $by) {
+        $quote = TakeTurns::on($c, function () use ($c, $data, $offerId, $first, $by) {
             PulseQuote::query()->where('pulse_conversation_id', $c->id)->where('status', PulseQuote::SENT)
                 ->update(['status' => PulseQuote::SUPERSEDED, 'updated_at' => now()]);
 
@@ -237,18 +238,24 @@ class QuoteService
     {
         Gate::forUser($by)->authorize('accept', $q);
 
-        $moved = PulseQuote::query()->whereKey($q->id)->where('status', PulseQuote::SENT)
-            ->whereDate('valid_until', '>=', now()->toDateString())
-            ->update(['status' => PulseQuote::ACCEPTED, 'responded_at' => now(), 'updated_at' => now()]);
-
-        if ($moved === 0) {
-            throw LineException::because('not_open', 'That quote has expired or was already answered.');
-        }
-
-        $q->refresh();
         $c = $q->conversation;
-        $this->lines->writeMessage($c, $by, 'initiator', 'Quote accepted.', 'system', ['event' => 'quote_accepted', 'quote_id' => $q->id]);
-        AuditLog::record($by, 'quote.accept', $q);
+
+        // One request, one business chosen: the person's quotes take turns, and choosing one answers the others in the same turn.
+        $others = TakeTurns::on($by, function () use ($by, $q, $c) {
+            $moved = PulseQuote::query()->whereKey($q->id)->where('status', PulseQuote::SENT)
+                ->whereDate('valid_until', '>=', now()->toDateString())
+                ->update(['status' => PulseQuote::ACCEPTED, 'responded_at' => now(), 'updated_at' => now()]);
+
+            if ($moved === 0) {
+                throw LineException::because('not_open', 'That quote has expired or was already answered.');
+            }
+
+            $q->refresh();
+            $this->lines->writeMessage($c, $by, 'initiator', 'Quote accepted.', 'system', ['event' => 'quote_accepted', 'quote_id' => $q->id]);
+            AuditLog::record($by, 'quote.accept', $q);
+
+            return $this->closeSiblings($c);
+        });
 
         $this->lines->notifySide($c, 'recipient', $by, [
             'type' => 'quote_accepted',
@@ -256,7 +263,13 @@ class QuoteService
             'body' => 'About: '.$c->context_title,
         ], 'lines');
 
-        $this->closeSiblings($by, $c);
+        foreach ($others as $other) {
+            $this->lines->notifySide($other, 'recipient', null, [
+                'type' => 'quote_not_chosen',
+                'title' => 'They went with another business for '.$other->context_title,
+                'body' => 'This request is closed. Thank you for replying.',
+            ], 'lines');
+        }
     }
 
     public function decline(User $by, PulseQuote $q): void
@@ -353,10 +366,11 @@ class QuoteService
         return $context;
     }
 
-    private function closeSiblings(User $by, PulseConversation $chosen): void
+    /** @return Collection<int, PulseConversation> the lines it closed */
+    private function closeSiblings(PulseConversation $chosen): Collection
     {
         if ($chosen->quote_group === null) {
-            return;
+            return new Collection;
         }
 
         $others = PulseConversation::query()
@@ -372,13 +386,9 @@ class QuoteService
             ]);
             PulseQuote::query()->where('pulse_conversation_id', $other->id)->where('status', PulseQuote::SENT)
                 ->update(['status' => PulseQuote::DECLINED, 'responded_at' => now(), 'updated_at' => now()]);
-
-            $this->lines->notifySide($other, 'recipient', null, [
-                'type' => 'quote_not_chosen',
-                'title' => 'They went with another business for '.$other->context_title,
-                'body' => 'This request is closed. Thank you for replying.',
-            ], 'lines');
         }
+
+        return $others;
     }
 
     private function refill(PulseConversation $c): void

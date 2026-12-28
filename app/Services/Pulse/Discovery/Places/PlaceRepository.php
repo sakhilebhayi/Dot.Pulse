@@ -42,12 +42,12 @@ class PlaceRepository
             return collect();
         }
 
-        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $needle).'%';
+        $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $needle).'%';
 
         $levelOrder = ['city' => 1, 'region' => 2, 'country' => 3];
 
         return PulsePlace::query()
-            ->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like])
+            ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
             ->limit(60)
             ->get()
             ->sortBy(function (PulsePlace $p) use ($needle, $levelOrder) {

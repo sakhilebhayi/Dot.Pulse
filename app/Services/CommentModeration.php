@@ -9,8 +9,8 @@ use App\Models\PulsePost;
 use App\Models\User;
 use App\Notifications\ContentRemoved;
 use App\Services\Pulse\Entities\ContentGate;
+use App\Support\TakeTurns;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -66,7 +66,7 @@ class CommentModeration
     /** Hide a comment for review and put it in the queue. Its replies are left alone (they are hidden with it). */
     public function hold(PulseComment $comment, ?string $why = null): void
     {
-        DB::transaction(function () use ($comment, $why) {
+        TakeTurns::on($comment->post()->withTrashed()->firstOrFail(), function () use ($comment, $why) {
             if (! $comment->trashed()) {
                 // Not delete(): that would also take the replies, which belong to other people.
                 $comment->forceFill(['deleted_at' => now()])->saveQuietly();
@@ -107,7 +107,7 @@ class CommentModeration
             return false;
         }
 
-        DB::transaction(function () use ($comment, $moderator) {
+        TakeTurns::on($comment->post()->withTrashed()->firstOrFail(), function () use ($comment, $moderator) {
             $comment->restore();
             $this->log($moderator, $comment, 'approve', null);
             PulsePost::syncCommentsCount($comment->pulse_post_id);

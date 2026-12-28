@@ -12,11 +12,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use ReflectionClass;
 use ReflectionMethod;
+use Tests\Support\KnowsTheDatabase;
 use Tests\Support\LinesFixtures;
 use Tests\TestCase;
 
 class KnockBudgetTest extends TestCase
 {
+    use KnowsTheDatabase;
     use LinesFixtures;
     use RefreshDatabase;
 
@@ -160,7 +162,7 @@ class KnockBudgetTest extends TestCase
 
         $this->budget()->spend($u);
 
-        $updates = collect(DB::getQueryLog())->filter(fn ($q) => str_starts_with($q['query'], 'update "pulse_knock_budgets"'));
+        $updates = collect(DB::getQueryLog())->filter(fn ($q) => str_starts_with(self::plainSql($q['query']), 'update "pulse_knock_budgets"'));
         $this->assertCount(1, $updates);
         $this->assertStringContainsString('spent < ', $updates->first()['query'], 'the cap is checked inside the UPDATE');
     }
@@ -199,6 +201,6 @@ class KnockBudgetTest extends TestCase
         $public = collect((new ReflectionClass(KnockBudget::class))->getMethods(ReflectionMethod::IS_PUBLIC))
             ->map(fn ($m) => $m->getName())->sort()->values()->all();
 
-        $this->assertSame(['base', 'refill', 'remaining', 'resetsAt', 'shrink', 'spend'], $public);
+        $this->assertSame(['base', 'refill', 'remaining', 'resetsAt', 'row', 'shrink', 'spend'], $public);
     }
 }

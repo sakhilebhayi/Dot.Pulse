@@ -11,15 +11,18 @@ use App\Models\PulseHashtag;
 use App\Models\PulsePost;
 use App\Models\PulseReaction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 use Tests\Concerns\BuildsPulseFixtures;
+use Tests\Support\KnowsTheDatabase;
 use Tests\TestCase;
 
 class CountersAndIndexesTest extends TestCase
 {
     use BuildsPulseFixtures;
+    use KnowsTheDatabase;
     use RefreshDatabase;
 
     private function recount(bool $dryRun = false): array
@@ -222,5 +225,8 @@ class CountersAndIndexesTest extends TestCase
         $this->assertTrue(Schema::hasTable('community_join_requests'));
         $this->assertTrue(Schema::hasColumn('teams', 'infodot_team_uuid'));
         $this->assertTrue(Schema::hasColumn('pulse_posts', 'published_at'));
+
+        // Changing tables ends the transaction this test is undone with on MariaDB: the next test starts from new tables.
+        RefreshDatabaseState::$migrated = $this->onSqlite();
     }
 }

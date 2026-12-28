@@ -6,10 +6,10 @@ use App\Models\PulseConversation;
 use App\Models\PulseEntity;
 use App\Models\PulseReview;
 use App\Models\User;
+use App\Support\TakeTurns;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -104,7 +104,8 @@ class ReviewService
         $pseudonymous = (bool) ($r['pseudonymous'] ?? false) || ($c->identity_hidden && $side === 'recipient' && $c->entity_id === null);
 
         try {
-            $review = DB::transaction(function () use ($by, $c, $target, $rating, $body, $pseudonymous, $verdict, $side) {
+            // In turn: each of the two sees whether the other's review is in, and the second shows both.
+            $review = TakeTurns::on($c, function () use ($by, $c, $target, $rating, $body, $pseudonymous, $verdict, $side) {
                 $review = PulseReview::create([
                     'user_id' => $by->id,
                     'reviewable_type' => $target[0],

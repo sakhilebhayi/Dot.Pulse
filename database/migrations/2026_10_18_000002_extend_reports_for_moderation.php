@@ -34,6 +34,9 @@ return new class extends Migration
 
     public function down(): void
     {
+        // MariaDB does not let go of an index that a reference leans on while it checks references.
+        Schema::disableForeignKeyConstraints();
+
         Schema::table('pulse_moderation_logs', function (Blueprint $table) {
             $table->dropIndex('pulse_moderation_logs_target_time_idx');
         });
@@ -45,5 +48,7 @@ return new class extends Migration
             $table->dropColumn(['resolved_at', 'resolution']);
             $table->dropConstrainedForeignId('community_id');
         });
+
+        Schema::enableForeignKeyConstraints();
     }
 };

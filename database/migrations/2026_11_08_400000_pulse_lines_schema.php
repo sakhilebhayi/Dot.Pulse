@@ -78,9 +78,11 @@ return new class extends Migration
         });
 
         // 2026_11_08_100000 made pulse_messages.kind varchar(12); the value 'quote_request' is 13 characters.
-        // SQLite does not enforce the length, PostgreSQL does. Widened here, left widened on rollback.
+        // SQLite does not enforce the length, PostgreSQL and MariaDB do. Widened here, left widened on rollback.
         if (DB::connection()->getDriverName() === 'pgsql') {
             DB::statement('ALTER TABLE pulse_messages ALTER COLUMN kind TYPE VARCHAR(24)');
+        } elseif (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+            DB::statement("ALTER TABLE pulse_messages MODIFY kind VARCHAR(24) NOT NULL DEFAULT 'text'");
         }
 
         Schema::table('pulse_quotes', function (Blueprint $table) {
@@ -131,6 +133,9 @@ return new class extends Migration
 
     public function down(): void
     {
+        // MariaDB does not let go of an index that a reference leans on while it checks references.
+        Schema::disableForeignKeyConstraints();
+
         $this->unguardAuditLog();
 
         Schema::dropIfExists('pulse_entity_blocks');
@@ -171,6 +176,8 @@ return new class extends Migration
 
         Schema::dropIfExists('pulse_doors');
         // pulse_profiles.age_confirmed_at stays: it may belong to another migration and dropping it loses declarations.
+
+        Schema::enableForeignKeyConstraints();
     }
 
     private function guardAuditLog(): void
@@ -188,6 +195,23 @@ SQL);
             DB::unprepared(<<<'SQL'
 CREATE TRIGGER pulse_audit_log_no_delete BEFORE DELETE ON pulse_audit_log
 BEGIN SELECT RAISE(ABORT, 'pulse_audit_log is append only'); END;
+SQL);
+
+            return;
+        }
+
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
+            DB::unprepared(<<<'SQL'
+CREATE TRIGGER pulse_audit_log_no_update BEFORE UPDATE ON pulse_audit_log FOR EACH ROW
+IF NOT (NEW.actor_id IS NULL AND NEW.id = OLD.id AND NEW.action <=> OLD.action AND NEW.subject_type <=> OLD.subject_type
+        AND NEW.subject_id <=> OLD.subject_id AND NEW.meta <=> OLD.meta AND NEW.created_at <=> OLD.created_at
+        AND (NEW.ip_hash IS NULL OR NEW.ip_hash <=> OLD.ip_hash)) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'pulse_audit_log is append only';
+END IF
+SQL);
+            DB::unprepared(<<<'SQL'
+CREATE TRIGGER pulse_audit_log_no_delete BEFORE DELETE ON pulse_audit_log FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'pulse_audit_log is append only'
 SQL);
 
             return;
@@ -225,7 +249,7 @@ SQL);
     {
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
+        if (in_array($driver, ['sqlite', 'mysql', 'mariadb'], true)) {
             DB::unprepared('DROP TRIGGER IF EXISTS pulse_audit_log_no_update');
             DB::unprepared('DROP TRIGGER IF EXISTS pulse_audit_log_no_delete');
         } elseif ($driver === 'pgsql') {
