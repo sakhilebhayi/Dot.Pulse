@@ -6,7 +6,8 @@
  */
 
 // SQLite forgets that a column takes certain words only, or very few letters.
-$words = ['community_memberships.role' => 'member', 'pulse_post_enrichments.sentiment' => 'neutral', 'pulse_post_enrichments.moderation_status' => 'approved',
+$words = ['communities.visibility' => 'public', 'pulse_posts.type' => 'discussion', 'pulse_posts.status' => 'published', 'pulse_reports.status' => 'open',
+    'community_memberships.role' => 'member', 'pulse_post_enrichments.sentiment' => 'neutral', 'pulse_post_enrichments.moderation_status' => 'approved',
     'pulse_events.type' => 'webinar', 'pulse_event_rsvps.status' => 'going', 'pulse_marketplace_items.category' => 'agent'];
 
 $db = new PDO('sqlite:'.$argv[1], null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);

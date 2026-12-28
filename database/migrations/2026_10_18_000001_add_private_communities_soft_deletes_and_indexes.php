@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\ReferenceIndexes;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -73,45 +74,42 @@ return new class extends Migration
 
     public function down(): void
     {
-        // MariaDB does not let go of an index that a reference leans on while it checks references.
-        Schema::disableForeignKeyConstraints();
+        ReferenceIndexes::keptFor(['community_memberships', 'pulse_posts', 'communities', 'pulse_comments'], function (): void {
+            Schema::table('community_memberships', function (Blueprint $table) {
+                $table->dropIndex(['user_id']);
+            });
+            Schema::table('pulse_posts', function (Blueprint $table) {
+                $table->dropIndex('pulse_posts_community_status_published_idx');
+                $table->dropIndex(['team_id']);
+            });
+            Schema::table('communities', function (Blueprint $table) {
+                $table->dropIndex(['team_id']);
+            });
 
-        Schema::table('community_memberships', function (Blueprint $table) {
-            $table->dropIndex(['user_id']);
-        });
-        Schema::table('pulse_posts', function (Blueprint $table) {
-            $table->dropIndex('pulse_posts_community_status_published_idx');
-            $table->dropIndex(['team_id']);
-        });
-        Schema::table('communities', function (Blueprint $table) {
-            $table->dropIndex(['team_id']);
-        });
+            Schema::table('pulse_comments', function (Blueprint $table) {
+                $table->dropForeign(['parent_id']);
+            });
+            Schema::table('pulse_comments', function (Blueprint $table) {
+                $table->foreign('parent_id')->references('id')->on('pulse_comments')->nullOnDelete();
+            });
 
-        Schema::table('pulse_comments', function (Blueprint $table) {
-            $table->dropForeign(['parent_id']);
-        });
-        Schema::table('pulse_comments', function (Blueprint $table) {
-            $table->foreign('parent_id')->references('id')->on('pulse_comments')->nullOnDelete();
-        });
+            Schema::table('pulse_posts', function (Blueprint $table) {
+                $table->dropForeign(['community_id']);
+            });
+            Schema::table('pulse_posts', function (Blueprint $table) {
+                $table->foreign('community_id')->references('id')->on('communities')->nullOnDelete();
+            });
 
-        Schema::table('pulse_posts', function (Blueprint $table) {
-            $table->dropForeign(['community_id']);
-        });
-        Schema::table('pulse_posts', function (Blueprint $table) {
-            $table->foreign('community_id')->references('id')->on('communities')->nullOnDelete();
-        });
+            Schema::table('pulse_comments', function (Blueprint $table) {
+                $table->dropSoftDeletes();
+                $table->dropColumn('edited_at');
+            });
+            Schema::table('pulse_posts', function (Blueprint $table) {
+                $table->dropSoftDeletes();
+                $table->dropColumn(['published_at', 'edited_at']);
+            });
 
-        Schema::table('pulse_comments', function (Blueprint $table) {
-            $table->dropSoftDeletes();
-            $table->dropColumn('edited_at');
+            Schema::dropIfExists('community_join_requests');
         });
-        Schema::table('pulse_posts', function (Blueprint $table) {
-            $table->dropSoftDeletes();
-            $table->dropColumn(['published_at', 'edited_at']);
-        });
-
-        Schema::dropIfExists('community_join_requests');
-
-        Schema::enableForeignKeyConstraints();
     }
 };

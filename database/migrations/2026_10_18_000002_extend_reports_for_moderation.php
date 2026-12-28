@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\ReferenceIndexes;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -34,21 +35,18 @@ return new class extends Migration
 
     public function down(): void
     {
-        // MariaDB does not let go of an index that a reference leans on while it checks references.
-        Schema::disableForeignKeyConstraints();
+        ReferenceIndexes::keptFor(['pulse_moderation_logs', 'pulse_reports'], function (): void {
+            Schema::table('pulse_moderation_logs', function (Blueprint $table) {
+                $table->dropIndex('pulse_moderation_logs_target_time_idx');
+            });
 
-        Schema::table('pulse_moderation_logs', function (Blueprint $table) {
-            $table->dropIndex('pulse_moderation_logs_target_time_idx');
+            Schema::table('pulse_reports', function (Blueprint $table) {
+                $table->dropIndex('pulse_reports_community_status_idx');
+                $table->dropUnique('pulse_reports_one_per_reporter_target');
+                $table->dropConstrainedForeignId('resolved_by');
+                $table->dropColumn(['resolved_at', 'resolution']);
+                $table->dropConstrainedForeignId('community_id');
+            });
         });
-
-        Schema::table('pulse_reports', function (Blueprint $table) {
-            $table->dropIndex('pulse_reports_community_status_idx');
-            $table->dropUnique('pulse_reports_one_per_reporter_target');
-            $table->dropConstrainedForeignId('resolved_by');
-            $table->dropColumn(['resolved_at', 'resolution']);
-            $table->dropConstrainedForeignId('community_id');
-        });
-
-        Schema::enableForeignKeyConstraints();
     }
 };

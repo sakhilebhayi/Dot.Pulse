@@ -27,6 +27,7 @@ use App\Services\Pulse\Lines\LineService;
 use App\Services\Pulse\Lines\OutcomeService;
 use App\Services\Pulse\Lines\QuoteService;
 use App\Services\Pulse\Lines\ReviewService;
+use App\Support\TakeTurns;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
@@ -81,7 +82,7 @@ if (($argv[1] ?? '') === 'work') {
                 'quote' => app(QuoteService::class)->respond($who($job), $line($job), $slip)->status,
                 'take' => app(QuoteService::class)->accept($who($job), PulseQuote::findOrFail($job['quote'])) ?? 'taken',
                 'react' => PulsePost::findOrFail($job['post'])->toggleReaction($who($job), '👍') ? 'on' : 'off',
-                'comment' => DB::transaction(fn () => PulsePost::findOrFail($job['post'])->comments()->create(['user_id' => $job['user'], 'body' => 'Yes'])
+                'comment' => TakeTurns::on(PulsePost::findOrFail($job['post']), fn () => PulsePost::findOrFail($job['post'])->comments()->create(['user_id' => $job['user'], 'body' => 'Yes'])
                     && PulsePost::whereKey($job['post'])->increment('comments_count')) ? 'said' : '',
                 'join' => Community::findOrFail($job['community'])->addMember($who($job)) ? 'joined' : 'already in',
                 'follow' => app(EntityService::class)->follow($who($job), PulseEntity::findOrFail($job['page'])) ?? 'followed',
@@ -170,13 +171,15 @@ for ($i = 0; $i < 6; $i++) {
     }, $pages);
     $add('three quotes taken at once', array_map(fn (int $n) => ['do' => 'take', 'user' => $asker->id, 'quote' => $rows[$n % 3]->id], range(1, HANDS)));
 
-    $liked[] = $p = PulsePost::factory()->create();
-    $add('six react to a post', array_map(fn (User $u) => ['do' => 'react', 'user' => $u->id, 'post' => $p->id], $people = $six()));
-    $pressed[] = $q = PulsePost::factory()->create();
+    $people = $six();
+    $by = ['user_id' => $people[0]->id];
+    $liked[] = $p = PulsePost::factory()->create($by);
+    $add('six react to a post', array_map(fn (User $u) => ['do' => 'react', 'user' => $u->id, 'post' => $p->id], $people));
+    $pressed[] = $q = PulsePost::factory()->create($by);
     $add('one presses react six times', $same(['do' => 'react', 'user' => $people[0]->id, 'post' => $q->id]));
-    $talked[] = $r = PulsePost::factory()->create();
+    $talked[] = $r = PulsePost::factory()->create($by);
     $add('six comment on a post', array_map(fn (User $u) => ['do' => 'comment', 'user' => $u->id, 'post' => $r->id], $people));
-    $joined[] = $k = Community::factory()->create();
+    $joined[] = $k = Community::factory()->create(['created_by' => $people[0]->id]);
     $add('six join a community', array_map(fn (User $u) => ['do' => 'join', 'user' => $u->id, 'community' => $k->id], $people));
     $followed[] = $page = $make->page();
     $add('six follow a page', array_map(fn (User $u) => ['do' => 'follow', 'user' => $u->id, 'page' => $page->id], $people));
