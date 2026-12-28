@@ -124,6 +124,9 @@ jobs:
           echo "SQLite:  $A"; echo "MariaDB: $B"; [ "$A" = "$B" ] && [[ "$B" == *Zo* || "$B" == *2026* ]]
           docker exec mariadb mariadb -h127.0.0.1 -uroot -N -e "select table_name, engine, table_collation from information_schema.tables where table_schema = 'pulse' and (engine <> 'InnoDB' or table_collation <> 'utf8mb4_unicode_ci')" | tee odd.txt
           [ ! -s odd.txt ]
+      - name: Six at once in the same line, page, post or door
+        if: ${{ !cancelled() }}
+        run: for _ in 1 2; do APP_ENV=testing DB_CONNECTION=mysql DB_DATABASE=pulse php tests/fixtures/lines-race.php || BAD=1; done; [ -z "$BAD" ]
       - name: The database itself refuses to change the record of actions
         if: ${{ !cancelled() }}
         run: |
