@@ -144,7 +144,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           DB_CONNECTION: mysql
-          DB_DATABASE: engage
+          DB_DATABASE: pulse
         run: |
           sql() { docker exec -i mariadb mariadb -h127.0.0.1 -uroot --default-character-set=utf8mb4 "$@"; }
           sums() { for t in $(sql -N -e "select table_name from information_schema.tables where table_schema = 'pulse' order by 1"); do sql -N pulse -e "checksum table \`$t\`"; done; }
