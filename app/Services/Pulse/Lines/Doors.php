@@ -9,8 +9,8 @@ use App\Models\PulseProfile;
 use App\Models\PulseSignal;
 use App\Models\User;
 use App\Services\Pulse\Entities\AnonymousGuard;
+use App\Support\TakeTurns;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -78,12 +78,12 @@ class Doors
             throw LineException::because('not_allowed', 'Your contact setting is "nobody". Change it before opening a door.');
         }
 
-        $existing = PulseDoor::query()->open()->where($isUser ? 'owner_id' : 'entity_id', $owner->id)->exists();
-        if ($existing) {
-            throw LineException::because('exists', 'You already have a door open. Close it before opening another.');
-        }
+        return TakeTurns::on($owner, function () use ($owner, $by, $purpose, $length, $verdict, $isUser) {
+            $existing = PulseDoor::query()->open()->where($isUser ? 'owner_id' : 'entity_id', $owner->id)->exists();
+            if ($existing) {
+                throw LineException::because('exists', 'You already have a door open. Close it before opening another.');
+            }
 
-        return DB::transaction(function () use ($owner, $by, $purpose, $length, $verdict, $isUser) {
             $door = PulseDoor::create([
                 'owner_id' => $isUser ? $owner->id : null,
                 'entity_id' => $isUser ? null : $owner->id,

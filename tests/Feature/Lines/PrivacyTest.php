@@ -10,6 +10,7 @@ use App\Models\PulseNotificationPref;
 use App\Models\PulseReview;
 use App\Models\PulseSave;
 use App\Models\PulseSignal;
+use App\Notifications\PulseNotice;
 use App\Services\Pulse\Lines\BlockService;
 use App\Services\Pulse\Lines\LineService;
 use App\Services\Pulse\Lines\MuteService;
@@ -20,6 +21,7 @@ use App\Services\Pulse\Lines\PrivacyExport;
 use App\Services\Pulse\Lines\ReviewService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\Support\LinesFixtures;
 use Tests\TestCase;
 
@@ -149,6 +151,22 @@ class PrivacyTest extends TestCase
         $this->assertNull($after['profile']['headline']);
         $this->assertSame([], $after['mutes']);
         $this->assertSame([], $after['activity_log']);
+    }
+
+    public function test_a_name_with_accents_or_quotes_also_leaves_other_peoples_notices(): void
+    {
+        foreach (['Zoë Đặng', "Thandi O'Brien", 'Sipho "Spu" Dube', 'Lerato 100% Mokoena'] as $name) {
+            $me = $this->person([], ['name' => $name]);
+            $other = $this->person();
+            $other->notifications()->create([
+                'id' => (string) Str::uuid(), 'type' => PulseNotice::class,
+                'data' => ['title' => $name.' sent you an enquiry', 'body' => 'About: Geyser'],
+            ]);
+
+            PrivacyEraser::erase($me);
+
+            $this->assertSame('Someone who has left Pulse sent you an enquiry', $other->notifications()->first()->data['title'], $name);
+        }
     }
 
     public function test_erase_keeps_a_page_that_has_no_other_owner_and_says_so(): void

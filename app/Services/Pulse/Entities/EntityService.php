@@ -6,6 +6,7 @@ use App\Models\PulseEntity;
 use App\Models\PulseEntityMember;
 use App\Models\PulseMedia;
 use App\Models\User;
+use App\Support\TakeTurns;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -36,15 +37,17 @@ class EntityService
 
         $max = (int) config('pulse.entities.max_per_user', 5);
 
-        if (PulseEntity::query()->where('created_by', $by->id)->count() >= $max) {
-            throw ValidationException::withMessages(['name' => "You can run up to {$max} business pages."]);
-        }
+        $full = fn (): bool => PulseEntity::query()->where('created_by', $by->id)->count() >= $max;
+        $this->guardRoom($full(), $max);
 
         $clean = $this->validated($data, creating: true);
         $text = $this->publicText($clean);
         $decision = $this->gate->decide($by, $text, ['kind' => 'entity']);
 
-        $entity = DB::transaction(function () use ($by, $clean, $decision, $data) {
+        // In turn, so the limit holds; again when someone else took the same address a moment earlier.
+        $entity = TakeTurns::withFreshValue(fn () => TakeTurns::on($by, function () use ($by, $clean, $decision, $data, $full, $max) {
+            $this->guardRoom($full(), $max);
+
             $entity = new PulseEntity($this->fields($clean));
             $entity->forceFill([
                 'slug' => Slugger::unique($clean['name'], fn (string $s) => PulseEntity::withTrashed()->where('slug', $s)->exists()),
@@ -59,7 +62,7 @@ class EntityService
             PulseEntityMember::create(['entity_id' => $entity->id, 'user_id' => $by->id, 'role' => 'owner']);
 
             return $entity;
-        });
+        }));
 
         $this->applyImages($entity, $clean);
         app(VerificationService::class)->recompute($entity->refresh());
@@ -130,72 +133,82 @@ class EntityService
 
     public function addMember(User $by, PulseEntity $e, User $u, string $role): void
     {
-        if (! in_array($role, PulseEntity::MEMBER_ROLES, true)) {
-            throw ValidationException::withMessages(['role' => 'Choose owner, admin, editor or responder.']);
-        }
-
-        Gate::forUser($by)->authorize('manageMembers', [$e, $role]);
-
-        $existing = PulseEntityMember::query()->where('entity_id', $e->id)->where('user_id', $u->id)->first();
-
-        if ($existing) {
-            // Changing someone who already holds a role needs the power to touch the role they hold now as well.
-            Gate::forUser($by)->authorize('manageMembers', [$e, $existing->role]);
-
-            if ($existing->role === 'owner' && $role !== 'owner') {
-                $this->guardLastOwner($e, $u);
+        // In turn, so two owners who go at the same moment cannot leave the page without one.
+        TakeTurns::on($e, function () use ($by, $e, $u, $role) {
+            if (! in_array($role, PulseEntity::MEMBER_ROLES, true)) {
+                throw ValidationException::withMessages(['role' => 'Choose owner, admin, editor or responder.']);
             }
 
-            if ($existing->role !== $role) {
-                $existing->update(['role' => $role]);
-                Audit::record($by, 'entity.member.role', $e, ['user_id' => $u->id, 'from' => $existing->getOriginal('role'), 'to' => $role]);
+            Gate::forUser($by)->authorize('manageMembers', [$e, $role]);
+
+            $existing = PulseEntityMember::query()->where('entity_id', $e->id)->where('user_id', $u->id)->first();
+
+            if ($existing) {
+                // Changing someone who already holds a role needs the power to touch the role they hold now as well.
+                Gate::forUser($by)->authorize('manageMembers', [$e, $existing->role]);
+
+                if ($existing->role === 'owner' && $role !== 'owner') {
+                    $this->guardLastOwner($e, $u);
+                }
+
+                if ($existing->role !== $role) {
+                    $existing->update(['role' => $role]);
+                    Audit::record($by, 'entity.member.role', $e, ['user_id' => $u->id, 'from' => $existing->getOriginal('role'), 'to' => $role]);
+                }
+
+                return;
             }
 
-            return;
-        }
-
-        PulseEntityMember::create(['entity_id' => $e->id, 'user_id' => $u->id, 'role' => $role]);
-        Audit::record($by, 'entity.member.add', $e, ['user_id' => $u->id, 'role' => $role]);
+            PulseEntityMember::create(['entity_id' => $e->id, 'user_id' => $u->id, 'role' => $role]);
+            Audit::record($by, 'entity.member.add', $e, ['user_id' => $u->id, 'role' => $role]);
+        });
     }
 
     /** A member may always leave (except as the last owner); removing someone else needs the power over their role. */
     public function removeMember(User $by, PulseEntity $e, User $u): void
     {
-        $member = PulseEntityMember::query()->where('entity_id', $e->id)->where('user_id', $u->id)->first();
+        // In turn, so two owners who go at the same moment cannot leave the page without one.
+        TakeTurns::on($e, function () use ($by, $e, $u) {
+            $member = PulseEntityMember::query()->where('entity_id', $e->id)->where('user_id', $u->id)->first();
 
-        if (! $member) {
-            return;
-        }
+            if (! $member) {
+                return;
+            }
 
-        if ($by->id !== $u->id) {
-            Gate::forUser($by)->authorize('manageMembers', [$e, $member->role]);
-        } elseif ($e->memberRole($by) === null) {
-            throw new AuthorizationException;
-        }
+            if ($by->id !== $u->id) {
+                Gate::forUser($by)->authorize('manageMembers', [$e, $member->role]);
+            } elseif ($e->memberRole($by) === null) {
+                throw new AuthorizationException;
+            }
 
-        if ($member->role === 'owner') {
-            $this->guardLastOwner($e, $u);
-        }
+            if ($member->role === 'owner') {
+                $this->guardLastOwner($e, $u);
+            }
 
-        $member->delete();
-        Audit::record($by, 'entity.member.remove', $e, ['user_id' => $u->id, 'role' => $member->role]);
+            $member->delete();
+            Audit::record($by, 'entity.member.remove', $e, ['user_id' => $u->id, 'role' => $member->role]);
+        });
     }
 
     public function follow(User $u, PulseEntity $e): void
     {
         Gate::forUser($u)->authorize('view', $e);
 
-        DB::table('pulse_entity_followers')->insertOrIgnore([
-            'entity_id' => $e->id, 'user_id' => $u->id, 'created_at' => now(), 'updated_at' => now(),
-        ]);
+        TakeTurns::on($e, function () use ($u, $e) {
+            DB::table('pulse_entity_followers')->insertOrIgnore([
+                'entity_id' => $e->id, 'user_id' => $u->id, 'created_at' => now(), 'updated_at' => now(),
+            ]);
 
-        $this->recountFollowers($e);
+            $this->recountFollowers($e);
+        });
     }
 
     public function unfollow(User $u, PulseEntity $e): void
     {
-        DB::table('pulse_entity_followers')->where('entity_id', $e->id)->where('user_id', $u->id)->delete();
-        $this->recountFollowers($e);
+        TakeTurns::on($e, function () use ($u, $e) {
+            DB::table('pulse_entity_followers')->where('entity_id', $e->id)->where('user_id', $u->id)->delete();
+            $this->recountFollowers($e);
+        });
     }
 
     /** Another full period for a hiring signal that is on. Owners and admins, like any change to the signal. */
@@ -292,6 +305,13 @@ class EntityService
 
         if ($others === 0) {
             throw ValidationException::withMessages(['member' => 'A business page always needs an owner. Make someone else an owner first.']);
+        }
+    }
+
+    private function guardRoom(bool $full, int $max): void
+    {
+        if ($full) {
+            throw ValidationException::withMessages(['name' => "You can run up to {$max} business pages."]);
         }
     }
 

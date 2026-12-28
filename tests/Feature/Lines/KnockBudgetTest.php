@@ -199,6 +199,6 @@ class KnockBudgetTest extends TestCase
         $public = collect((new ReflectionClass(KnockBudget::class))->getMethods(ReflectionMethod::IS_PUBLIC))
             ->map(fn ($m) => $m->getName())->sort()->values()->all();
 
-        $this->assertSame(['base', 'refill', 'remaining', 'resetsAt', 'shrink', 'spend'], $public);
+        $this->assertSame(['base', 'refill', 'remaining', 'resetsAt', 'row', 'shrink', 'spend'], $public);
     }
 }
