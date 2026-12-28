@@ -12,7 +12,6 @@ use App\Services\Pulse\Lines\BlockService;
 use App\Support\PulseThrottle;
 use App\Support\TakeTurns;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Livewire\Attributes\Computed;
@@ -341,7 +340,8 @@ class PostShow extends Component
                 // New words get the same check as a new comment, otherwise editing would be a way around it (M-01).
                 $hold = $this->moderation()->mustHold(auth()->user(), $this->editBody, 'editBody', $comment);
 
-                DB::transaction(function () use ($comment, $hold) {
+                TakeTurns::on($this->post, function () use ($comment, $hold) {
+                    $comment->refresh(); // as saved, also when this has to start again
                     $comment->update(['body' => $this->editBody, 'edited_at' => now()]);
 
                     if ($hold) {

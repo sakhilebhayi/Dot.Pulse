@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Lines;
 
+use App\Models\PulseComment;
 use App\Models\PulseConversation;
 use App\Models\PulseQuote;
 use App\Models\User;
+use App\Services\CommentModeration;
 use App\Services\Pulse\Discovery\Places\PlaceRepository;
 use App\Services\Pulse\Lines\LineException;
 use App\Services\Pulse\Lines\QuoteService;
@@ -81,6 +83,20 @@ class TakeTurnsTest extends TestCase
         } catch (RuntimeException) {
         }
         $this->assertSame(1, $tries);
+    }
+
+    public function test_a_comment_is_held_and_let_back_however_the_copy_in_hand_looks(): void
+    {
+        $comment = PulseComment::factory()->create();
+        $moderation = app(CommentModeration::class);
+
+        // As after a first try that was undone: the copy says it is hidden, the saved row does not.
+        $comment->setRawAttributes(array_merge($comment->getAttributes(), ['deleted_at' => now()->toDateTimeString()]), true);
+        $moderation->hold($comment);
+        $this->assertSoftDeleted($comment);
+
+        $this->assertTrue($moderation->approve($comment, $this->person()));
+        $this->assertNotSoftDeleted($comment);
     }
 
     public function test_only_one_quote_of_a_request_is_ever_taken(): void

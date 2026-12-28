@@ -67,6 +67,8 @@ class CommentModeration
     public function hold(PulseComment $comment, ?string $why = null): void
     {
         TakeTurns::on($comment->post()->withTrashed()->firstOrFail(), function () use ($comment, $why) {
+            $comment->refresh(); // as saved, also when this has to start again
+
             if (! $comment->trashed()) {
                 // Not delete(): that would also take the replies, which belong to other people.
                 $comment->forceFill(['deleted_at' => now()])->saveQuietly();
@@ -108,6 +110,7 @@ class CommentModeration
         }
 
         TakeTurns::on($comment->post()->withTrashed()->firstOrFail(), function () use ($comment, $moderator) {
+            $comment->refresh();
             $comment->restore();
             $this->log($moderator, $comment, 'approve', null);
             PulsePost::syncCommentsCount($comment->pulse_post_id);
