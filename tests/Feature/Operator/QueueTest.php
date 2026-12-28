@@ -260,7 +260,7 @@ class QueueTest extends TestCase
 
         $this->assertSame('removed', $page->fresh()->moderation);
         $this->assertSame('resolved', PulseReport::first()->status);
-        $this->assertStringContainsString('Charges applicants a fee.', $this->notices($owner)[0]['body']);
+        $this->assertStringContainsString('Charges applicants a fee.', implode(' ', array_column($this->notices($owner), 'body'))); // told twice in the same second, in no set order
     }
 
     // ---------------------------------------------------------------- reviews
