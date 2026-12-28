@@ -40,6 +40,8 @@ require __DIR__.'/../../vendor/autoload.php';
 
 const HANDS = 6;
 const GAP = 0.2;
+// The script may run twice on one database: each round counts only its own.
+define('ROUND', bin2hex(random_bytes(3)));
 config([
     'pulse.lines.rate_limits' => [], 'pulse.lines.door_knock_cap' => 3, 'pulse.ring.max_pair_results' => 1000, 'pulse.entities.max_per_user' => 5,
     'mail.default' => 'array', 'queue.default' => 'sync', 'cache.default' => 'array', 'broadcasting.default' => 'null',
@@ -163,7 +165,7 @@ for ($i = 0; $i < 6; $i++) {
     $quotes[] = $c;
     $add('six answer the same request', $same(['do' => 'quote', 'user' => $pages[0]->created_by, 'line' => $c->id]));
 
-    $takes[] = $group = 't'.$i;
+    $takes[] = $group = ROUND.$i;
     $rows = array_map(function (PulseEntity $p) use ($asker, $group): PulseQuote {
         $c = PulseConversation::create(['type' => 'direct', 'kind' => 'quote', 'status' => 'open', 'initiator_id' => $asker->id, 'entity_id' => $p->id, 'quote_group' => $group, 'last_message_at' => now()]);
 
@@ -183,7 +185,7 @@ for ($i = 0; $i < 6; $i++) {
     $add('six join a community', array_map(fn (User $u) => ['do' => 'join', 'user' => $u->id, 'community' => $k->id], $people));
     $followed[] = $page = $make->page();
     $add('six follow a page', array_map(fn (User $u) => ['do' => 'follow', 'user' => $u->id, 'page' => $page->id], $people));
-    $add('six name a new page the same', array_map(fn (User $u) => ['do' => 'page', 'user' => $u->id, 'name' => 'Race Plumbing '.$i], $people));
+    $add('six name a new page the same', array_map(fn (User $u) => ['do' => 'page', 'user' => $u->id, 'name' => 'Race '.ROUND.' Plumbing '.$i], $people));
     $rush[] = $u = $make->person();
     $add('one makes six pages, five allowed', array_map(fn (int $n) => ['do' => 'page', 'user' => $u->id, 'name' => "Rush {$i} {$n}"], range(1, HANDS)));
 
@@ -271,7 +273,7 @@ $check('pressed six times, the count is the rows: posts where not', $wrong($pres
 $check('six comments, counted: posts where not', $wrong($talked, fn ($p) => $p->comments()->count() === 6 && (int) $p->fresh()->comments_count === 6), 0);
 $check('six members, counted: communities where not', $wrong($joined, fn ($k) => DB::table('community_memberships')->where('community_id', $k->id)->count() === 6 && (int) $k->fresh()->members_count === 6), 0);
 $check('six followers, counted: pages where not', $wrong($followed, fn ($e) => DB::table('pulse_entity_followers')->where('entity_id', $e->id)->count() === 6 && (int) $e->fresh()->followers_count === 6), 0);
-$check('pages with the same name, all made', PulseEntity::where('name', 'like', 'Race Plumbing%')->where('created_at', '>=', now()->subMinutes(3))->count(), 36);
+$check('pages with the same name, all made', PulseEntity::where('name', 'like', 'Race '.ROUND.' Plumbing%')->count(), 36);
 $check('five pages at most: people where not', $wrong($rush, fn ($u) => PulseEntity::where('created_by', $u->id)->count() === 5), 0);
 $check('in the page once: invitations where not', $wrong($invited, fn ($v) => PulseEntityMember::where('entity_id', $v->entity_id)->where('role', 'editor')->count() === 1), 0);
 $check('a page keeps an owner: pages where not', $wrong($left, fn ($e) => PulseEntityMember::where('entity_id', $e->id)->where('role', 'owner')->count() === 1), 0);
