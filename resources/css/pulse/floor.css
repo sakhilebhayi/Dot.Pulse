@@ -527,16 +527,9 @@ kbd {
     min-width: 0;
 }
 
-.fl-search__field > svg {
-    position: absolute;
-    left: 14px;
-    top: 13px;
-    color: var(--c-muted);
-    pointer-events: none;
-}
-
-.fl-search__field .pk-control {
-    padding-left: 42px;
+/* The floor's search is the Dot search pill (dot-ui .dsr-filter), beside its own Search button. */
+.fl-search__field .dsr-filter {
+    width: 100%;
 }
 
 .fl-suggest {
