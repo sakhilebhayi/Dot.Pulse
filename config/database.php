@@ -72,6 +72,8 @@ return [
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
                 // An update answers how many rows it found, as on SQLite, not how many it made different.
                 Mysql::ATTR_FOUND_ROWS => true,
+                // How long a change waits for its turn. MariaDB's own limit, 50 s, would hold a web worker for almost a minute.
+                Mysql::ATTR_INIT_COMMAND => 'set session innodb_lock_wait_timeout = '.max(1, (int) env('DB_LOCK_WAIT', 10)),
             ]) : [],
         ],
 
@@ -98,6 +100,8 @@ return [
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
                 // An update answers how many rows it found, as on SQLite, not how many it made different.
                 Mysql::ATTR_FOUND_ROWS => true,
+                // How long a change waits for its turn. MariaDB's own limit, 50 s, would hold a web worker for almost a minute.
+                Mysql::ATTR_INIT_COMMAND => 'set session innodb_lock_wait_timeout = '.max(1, (int) env('DB_LOCK_WAIT', 10)),
             ]) : [],
         ],
 

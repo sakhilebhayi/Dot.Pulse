@@ -104,7 +104,7 @@ jobs:
       - name: The rules of the tables, as MariaDB made them
         run: |
           docker exec mariadb mariadb -h127.0.0.1 -uroot -N -B -e "
-            select 'RULE', 'column', table_name, column_name, column_type, is_nullable from information_schema.columns where table_schema = 'pulse' order by table_name, ordinal_position;
+            select 'RULE', 'column', table_name, column_name, column_type, is_nullable, ifnull(collation_name, '') from information_schema.columns where table_schema = 'pulse' order by table_name, ordinal_position;
             select 'RULE', 'json', table_name, constraint_name from information_schema.check_constraints where constraint_schema = 'pulse' and check_clause like 'json_valid%';
             select 'RULE', 'unique', table_name, index_name, group_concat(column_name order by seq_in_index) from information_schema.statistics where table_schema = 'pulse' and non_unique = 0 group by table_name, index_name;" | tee rules.tsv
           php scripts/database/check-sqlite-fits.php "$SOURCE" < rules.tsv
@@ -158,13 +158,13 @@ jobs:
           sums > before.txt; keys > keys-before.txt
           [ "$(wc -l < before.txt)" -ge 30 ]
           # The deploy script's own restore point, lifted out of it word for word.
-          mkdir -p "$HOME/deploy"; printf 'DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=pulse\nDB_USERNAME=root\nDB_PASSWORD=\n' > "$HOME/deploy/.env"
+          mkdir -p "$HOME/deploy"; printf "DB_CONNECTION='mysql'\nDB_HOST='127.0.0.1'\nDB_PORT='3306'\nDB_DATABASE='pulse'\nDB_USERNAME='root'\nDB_PASSWORD=''\n" > "$HOME/deploy/.env" # quoted, as the move writes them
           { echo 'set -euo pipefail'; echo 'PHP=true MIGRATE=yes SKIP_DB_BACKUP=no MODE=rehearsal STAMP=now DEPLOY_PATH="$PWD"'
             sed -n '/^envval() {/,/^# A failure leaves the site/p' scripts/deploy/remote-deploy.sh; echo db_restore_point; } > "$HOME/deploy/copy.sh"
           (cd "$HOME/deploy" && bash copy.sh)
           COPY="$HOME/dot-pulse-db-rehearsal-now.sql.gz"
           [ "$(stat -c %a "$COPY")" = 600 ]
-          sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=wrong/' "$HOME/deploy/.env"; cp "$COPY" kept.sql.gz
+          sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=\x27wrong\x27/' "$HOME/deploy/.env"; cp "$COPY" kept.sql.gz
           if (cd "$HOME/deploy" && sed 's/STAMP=now/STAMP=bad/' copy.sh | bash); then echo "::error::a failed copy said it succeeded"; exit 1; fi
           [ ! -e "$HOME/dot-pulse-db-rehearsal-bad.sql.gz" ]
           sql -e "drop database pulse; create database pulse"
