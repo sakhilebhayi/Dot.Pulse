@@ -117,11 +117,14 @@ jobs:
           docker exec mariadb mariadb -h127.0.0.1 -uroot pulse -e "start transaction; update users set name = concat(name, '.') order by id limit 1; commit"
           if DB_DATABASE=pulse php scripts/database/copy-sqlite-to-mariadb.php --verify; then echo "::error::a changed row was not noticed"; exit 1; fi
           if DB_DATABASE=pulse php scripts/database/copy-sqlite-to-mariadb.php; then echo "::error::copied over existing rows"; exit 1; fi
+          docker exec mariadb mariadb -h127.0.0.1 -uroot pulse -e "update users set name = left(name, char_length(name) - 1) order by id limit 1"
       - name: The application reads what was moved
         run: |
           read_it() { CACHE_STORE=array php artisan tinker --execute 'echo json_encode([App\Models\User::count(), App\Models\PulseMessage::count(), App\Models\PulseSignal::count(), App\Models\PulseEntity::orderBy("id")->pluck("name")->all(), (string) App\Models\User::orderBy("id")->first()->created_at, (string) App\Models\User::orderBy("id")->first()->updated_at]);'; }
           A="$(read_it)"; B="$(DB_CONNECTION=mysql DB_DATABASE=pulse read_it)"
-          echo "SQLite:  $A"; echo "MariaDB: $B"; [ "$A" = "$B" ] && [[ "$B" == *Zo* || "$B" == *2026* ]]
+          echo "SQLite:  $A"; echo "MariaDB: $B"
+          printf '%s' "$A" > before.json; printf '%s' "$B" > after.json; php tests/fixtures/same-answer.php before.json after.json
+          [[ "$B" == *Zo* || "$B" == *2026* ]]
           docker exec mariadb mariadb -h127.0.0.1 -uroot -N -e "select table_name, engine, table_collation from information_schema.tables where table_schema = 'pulse' and (engine <> 'InnoDB' or table_collation <> 'utf8mb4_unicode_ci')" | tee odd.txt
           [ ! -s odd.txt ]
       - name: Six at once in the same line, page, post or door
@@ -168,7 +171,8 @@ jobs:
           if php artisan migrate:status >/dev/null 2>&1; then echo "::error::the database was not lost"; exit 1; fi
           gunzip -c "$COPY" | sql pulse
           sums > after.txt; keys > keys-after.txt
-          diff before.txt after.txt && diff keys-before.txt keys-after.txt
+          diff before.txt after.txt
+          diff keys-before.txt keys-after.txt
           echo "RESTORED: $(wc -l < after.txt) tables the same, $(cat keys-after.txt) references"
           php artisan migrate:status --pending
           php artisan tinker --execute 'echo "The application reads ", App\Models\User::count(), " people", PHP_EOL;'
