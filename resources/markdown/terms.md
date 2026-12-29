@@ -1,8 +1,18 @@
 # Terms of service
 
-_Last updated: 8 December 2026_
+_Last updated: 29 December 2026_
 
-These terms cover your use of Dot.Pulse. Dot.Pulse is operated by **BluePin Inc** ("we", "us"). By using Pulse you agree to them.
+These terms cover your use of Dot.Pulse. Dot.Pulse is operated by **BluePin Media, trading as BluPin Inc** ("we", "us"). By using Pulse you agree to them.
+
+## Please read this first: general guidance, not advice
+
+**Dot.Pulse is a tool to help with your work. Any guidance, templates, examples, calculations and suggestions in it are general information. They are not financial, investment, tax, legal, accounting or other professional advice, and they are not business advice written for your situation.**
+
+- **The guidance has not been tested in real businesses.** Unless a page says otherwise, we have not tried this content out in real businesses, and we do not promise that it suits you or that it will bring a particular result.
+- **Ask a professional.** Rules and facts change, and we can make mistakes. Check the official source, and speak to a registered professional who knows your situation before a decision that matters.
+- **You decide.** You are responsible for your decisions and for what happens in your business.
+
+As far as the law allows, we are not liable for loss or damage that comes from relying on this content. Nothing in these terms takes away a right that the law says cannot be taken away, including your rights under the Consumer Protection Act, and nothing here excludes liability for our own gross negligence.
 
 ## 1. Who can use Pulse
 
