@@ -6,6 +6,7 @@ use App\Models\PulseEntity;
 use App\Models\PulseMedia;
 use App\Models\PulseOffer;
 use App\Models\User;
+use App\Support\TakeTurns;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -29,23 +30,28 @@ class OfferService
             throw ValidationException::withMessages(['entity' => 'Turn on selling for this page before adding offers.']);
         }
 
-        $max = (int) config('pulse.entities.max_offers', 100);
-
-        if ($e->offers()->where('status', '!=', 'archived')->count() >= $max) {
-            throw ValidationException::withMessages(['title' => "A page can hold up to {$max} offers. Archive some first."]);
-        }
-
         $publish = (bool) ($data['publish'] ?? false);
         $clean = $this->validated($data, $e, creating: true);
 
-        $offer = new PulseOffer($clean);
-        $offer->forceFill([
-            'entity_id' => $e->id,
-            'created_by' => $by->id,
-            'slug' => Slugger::unique($clean['title'], fn (string $s) => PulseOffer::withTrashed()->where('entity_id', $e->id)->where('slug', $s)->exists(), 140),
-            'status' => 'draft',
-            'moderation' => 'pending',
-        ])->save();
+        // In turn on the page, so its limit holds and no two get the same address.
+        $offer = TakeTurns::on($e, function () use ($by, $e, $clean) {
+            $max = (int) config('pulse.entities.max_offers', 100);
+
+            if ($e->offers()->where('status', '!=', 'archived')->count() >= $max) {
+                throw ValidationException::withMessages(['title' => "A page can hold up to {$max} offers. Archive some first."]);
+            }
+
+            $offer = new PulseOffer($clean);
+            $offer->forceFill([
+                'entity_id' => $e->id,
+                'created_by' => $by->id,
+                'slug' => Slugger::unique($clean['title'], fn (string $s) => PulseOffer::withTrashed()->where('entity_id', $e->id)->where('slug', $s)->exists(), 140),
+                'status' => 'draft',
+                'moderation' => 'pending',
+            ])->save();
+
+            return $offer;
+        });
 
         Audit::record($by, 'offer.create', $offer, ['entity_id' => $e->id]);
 

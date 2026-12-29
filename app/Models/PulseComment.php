@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\TakeTurns;
 use Database\Factories\PulseCommentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -69,7 +70,7 @@ class PulseComment extends Model
     /** Soft-delete this comment and its replies, then fix the post's count. */
     public function remove(): void
     {
-        DB::transaction(function () {
+        TakeTurns::on($this->post()->withTrashed()->firstOrFail(), function () {
             $this->delete();
             PulsePost::syncCommentsCount($this->pulse_post_id);
         });
@@ -78,7 +79,7 @@ class PulseComment extends Model
     /** See PulsePost::toggleReaction(). */
     public function toggleReaction(User $user, string $emoji): bool
     {
-        return DB::transaction(function () use ($user, $emoji) {
+        return TakeTurns::on($this, function () use ($user, $emoji) {
             $removed = $this->reactions()->where('user_id', $user->id)->delete();
 
             if ($removed > 0) {

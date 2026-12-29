@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
  * The append only record of what happened and who did it. There is no update and no delete path. The one change a
  * row can ever receive is forgetActor(), used when a person is erased: it nulls the actor and the ip hash and
  * leaves the action, subject and time, which POPIA allows us to keep as a record of security and moderation events
- * (the data is no longer about an identifiable person). On SQLite and PostgreSQL a trigger enforces this.
+ * (the data is no longer about an identifiable person). A database trigger enforces this.
  * Keep `meta` free of free text from users and of anything identifying an anonymous professional.
  */
 class AuditLog

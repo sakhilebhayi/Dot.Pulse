@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\ReferenceIndexes;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -65,17 +66,19 @@ return new class extends Migration
 
     public function down(): void
     {
-        foreach ($this->indexes as $table => $indexes) {
-            if (! Schema::hasTable($table)) {
-                continue;
-            }
+        ReferenceIndexes::keptFor(array_keys($this->indexes), function (): void {
+            foreach ($this->indexes as $table => $indexes) {
+                if (! Schema::hasTable($table)) {
+                    continue;
+                }
 
-            foreach (array_keys($indexes) as $name) {
-                if (Schema::hasIndex($table, $name)) {
-                    Schema::table($table, fn (Blueprint $t) => $t->dropIndex($name));
+                foreach (array_keys($indexes) as $name) {
+                    if (Schema::hasIndex($table, $name)) {
+                        Schema::table($table, fn (Blueprint $t) => $t->dropIndex($name));
+                    }
                 }
             }
-        }
-        // age_confirmed_at is deliberately left in place: another migration may own it by now.
+            // age_confirmed_at is deliberately left in place: another migration may own it by now.
+        });
     }
 };

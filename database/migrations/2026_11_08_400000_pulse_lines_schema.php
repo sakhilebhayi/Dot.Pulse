@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\ReferenceIndexes;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -78,9 +79,11 @@ return new class extends Migration
         });
 
         // 2026_11_08_100000 made pulse_messages.kind varchar(12); the value 'quote_request' is 13 characters.
-        // SQLite does not enforce the length, PostgreSQL does. Widened here, left widened on rollback.
+        // SQLite does not enforce the length, PostgreSQL and MariaDB do. Widened here, left widened on rollback.
         if (DB::connection()->getDriverName() === 'pgsql') {
             DB::statement('ALTER TABLE pulse_messages ALTER COLUMN kind TYPE VARCHAR(24)');
+        } elseif (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+            DB::statement("ALTER TABLE pulse_messages MODIFY kind VARCHAR(24) NOT NULL DEFAULT 'text'");
         }
 
         Schema::table('pulse_quotes', function (Blueprint $table) {
@@ -131,46 +134,48 @@ return new class extends Migration
 
     public function down(): void
     {
-        $this->unguardAuditLog();
+        ReferenceIndexes::keptFor(['pulse_reviews', 'pulse_quotes', 'pulse_conversations'], function (): void {
+            $this->unguardAuditLog();
 
-        Schema::dropIfExists('pulse_entity_blocks');
-        Schema::dropIfExists('pulse_knock_budgets');
+            Schema::dropIfExists('pulse_entity_blocks');
+            Schema::dropIfExists('pulse_knock_budgets');
 
-        Schema::table('pulse_notification_prefs', fn (Blueprint $t) => $t->dropColumn(['quiet_start', 'quiet_end']));
+            Schema::table('pulse_notification_prefs', fn (Blueprint $t) => $t->dropColumn(['quiet_start', 'quiet_end']));
 
-        Schema::table('pulse_reviews', function (Blueprint $table) {
-            $table->dropUnique('pulse_reviews_one_per_side');
+            Schema::table('pulse_reviews', function (Blueprint $table) {
+                $table->dropUnique('pulse_reviews_one_per_side');
+            });
+            Schema::table('pulse_reviews', fn (Blueprint $t) => $t->dropColumn(['reviewer_side', 'outcome', 'pseudonymous', 'moderation', 'revealed_at']));
+
+            Schema::table('pulse_quotes', function (Blueprint $table) {
+                $table->dropIndex(['status', 'valid_until']);
+                $table->dropIndex(['pulse_conversation_id']);
+            });
+            Schema::table('pulse_quotes', fn (Blueprint $t) => $t->dropColumn(['amount_max_cents', 'earliest_date', 'included', 'excluded']));
+
+            Schema::table('pulse_messages', fn (Blueprint $t) => $t->dropColumn(['side', 'erased_at']));
+
+            Schema::table('pulse_conversations', function (Blueprint $table) {
+                $table->dropIndex(['recipient_id', 'status']);
+                $table->dropIndex(['initiator_id', 'status']);
+                $table->dropIndex(['entity_id', 'status']);
+                $table->dropIndex(['initiator_entity_id', 'status']);
+                $table->dropIndex(['quote_group']);
+                $table->dropIndex(['status', 'created_at']);
+            });
+            Schema::table('pulse_conversations', function (Blueprint $table) {
+                $table->dropConstrainedForeignId('recipient_id');
+                $table->dropConstrainedForeignId('initiator_entity_id');
+                $table->dropConstrainedForeignId('door_id');
+            });
+            Schema::table('pulse_conversations', fn (Blueprint $t) => $t->dropColumn([
+                'quote_group', 'card', 'context_snapshot', 'decline_reason', 'closed_reason', 'ignored_at', 'refilled_at',
+                'outcome_side', 'outcome_disputed_at', 'initiator_read_at', 'recipient_read_at', 'last_message_side',
+            ]));
+
+            Schema::dropIfExists('pulse_doors');
+            // pulse_profiles.age_confirmed_at stays: it may belong to another migration and dropping it loses declarations.
         });
-        Schema::table('pulse_reviews', fn (Blueprint $t) => $t->dropColumn(['reviewer_side', 'outcome', 'pseudonymous', 'moderation', 'revealed_at']));
-
-        Schema::table('pulse_quotes', function (Blueprint $table) {
-            $table->dropIndex(['status', 'valid_until']);
-            $table->dropIndex(['pulse_conversation_id']);
-        });
-        Schema::table('pulse_quotes', fn (Blueprint $t) => $t->dropColumn(['amount_max_cents', 'earliest_date', 'included', 'excluded']));
-
-        Schema::table('pulse_messages', fn (Blueprint $t) => $t->dropColumn(['side', 'erased_at']));
-
-        Schema::table('pulse_conversations', function (Blueprint $table) {
-            $table->dropIndex(['recipient_id', 'status']);
-            $table->dropIndex(['initiator_id', 'status']);
-            $table->dropIndex(['entity_id', 'status']);
-            $table->dropIndex(['initiator_entity_id', 'status']);
-            $table->dropIndex(['quote_group']);
-            $table->dropIndex(['status', 'created_at']);
-        });
-        Schema::table('pulse_conversations', function (Blueprint $table) {
-            $table->dropConstrainedForeignId('recipient_id');
-            $table->dropConstrainedForeignId('initiator_entity_id');
-            $table->dropConstrainedForeignId('door_id');
-        });
-        Schema::table('pulse_conversations', fn (Blueprint $t) => $t->dropColumn([
-            'quote_group', 'card', 'context_snapshot', 'decline_reason', 'closed_reason', 'ignored_at', 'refilled_at',
-            'outcome_side', 'outcome_disputed_at', 'initiator_read_at', 'recipient_read_at', 'last_message_side',
-        ]));
-
-        Schema::dropIfExists('pulse_doors');
-        // pulse_profiles.age_confirmed_at stays: it may belong to another migration and dropping it loses declarations.
     }
 
     private function guardAuditLog(): void
@@ -188,6 +193,23 @@ SQL);
             DB::unprepared(<<<'SQL'
 CREATE TRIGGER pulse_audit_log_no_delete BEFORE DELETE ON pulse_audit_log
 BEGIN SELECT RAISE(ABORT, 'pulse_audit_log is append only'); END;
+SQL);
+
+            return;
+        }
+
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
+            DB::unprepared(<<<'SQL'
+CREATE TRIGGER pulse_audit_log_no_update BEFORE UPDATE ON pulse_audit_log FOR EACH ROW
+IF NOT (NEW.actor_id IS NULL AND NEW.id = OLD.id AND NEW.action <=> OLD.action AND NEW.subject_type <=> OLD.subject_type
+        AND NEW.subject_id <=> OLD.subject_id AND NEW.meta <=> OLD.meta AND NEW.created_at <=> OLD.created_at
+        AND (NEW.ip_hash IS NULL OR NEW.ip_hash <=> OLD.ip_hash)) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'pulse_audit_log is append only';
+END IF
+SQL);
+            DB::unprepared(<<<'SQL'
+CREATE TRIGGER pulse_audit_log_no_delete BEFORE DELETE ON pulse_audit_log FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'pulse_audit_log is append only'
 SQL);
 
             return;
@@ -225,7 +247,7 @@ SQL);
     {
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
+        if (in_array($driver, ['sqlite', 'mysql', 'mariadb'], true)) {
             DB::unprepared('DROP TRIGGER IF EXISTS pulse_audit_log_no_update');
             DB::unprepared('DROP TRIGGER IF EXISTS pulse_audit_log_no_delete');
         } elseif ($driver === 'pgsql') {

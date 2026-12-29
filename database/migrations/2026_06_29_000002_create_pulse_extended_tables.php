@@ -133,7 +133,7 @@ return new class extends Migration
             $table->foreignId('pulse_marketplace_item_id')->constrained()->cascadeOnDelete();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->timestamps();
-            $table->unique(['pulse_marketplace_item_id', 'user_id']);
+            $table->unique(['pulse_marketplace_item_id', 'user_id'], 'pulse_marketplace_installs_item_user_unique'); // MariaDB takes names of 64 letters at most
         });
 
         Schema::create('pulse_reports', function (Blueprint $table) {

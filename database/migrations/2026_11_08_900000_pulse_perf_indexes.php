@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\ReferenceIndexes;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -115,33 +116,35 @@ return new class extends Migration
 
     public function down(): void
     {
-        if (in_array(DB::connection()->getDriverName(), ['sqlite', 'pgsql'], true)) {
-            DB::statement('DROP INDEX IF EXISTS '.self::PARTIAL);
-            DB::statement('DROP INDEX IF EXISTS '.self::CREATED);
-        }
-
-        foreach ($this->indexes as $table => $indexes) {
-            if (! Schema::hasTable($table)) {
-                continue;
+        ReferenceIndexes::keptFor([...array_keys($this->indexes), ...array_keys($this->uniques)], function (): void {
+            if (in_array(DB::connection()->getDriverName(), ['sqlite', 'pgsql'], true)) {
+                DB::statement('DROP INDEX IF EXISTS '.self::PARTIAL);
+                DB::statement('DROP INDEX IF EXISTS '.self::CREATED);
             }
 
-            foreach (array_keys($indexes) as $name) {
-                if (Schema::hasIndex($table, $name)) {
-                    Schema::table($table, fn (Blueprint $t) => $t->dropIndex($name));
+            foreach ($this->indexes as $table => $indexes) {
+                if (! Schema::hasTable($table)) {
+                    continue;
+                }
+
+                foreach (array_keys($indexes) as $name) {
+                    if (Schema::hasIndex($table, $name)) {
+                        Schema::table($table, fn (Blueprint $t) => $t->dropIndex($name));
+                    }
                 }
             }
-        }
 
-        foreach ($this->uniques as $table => $name) {
-            if (! Schema::hasTable($table)) {
-                continue;
-            }
+            foreach ($this->uniques as $table => $name) {
+                if (! Schema::hasTable($table)) {
+                    continue;
+                }
 
-            foreach ([$name, "{$table}_user_id_index"] as $candidate) {
-                if (Schema::hasIndex($table, $candidate)) {
-                    Schema::table($table, fn (Blueprint $t) => $candidate === $name ? $t->dropUnique($candidate) : $t->dropIndex($candidate));
+                foreach ([$name, "{$table}_user_id_index"] as $candidate) {
+                    if (Schema::hasIndex($table, $candidate)) {
+                        Schema::table($table, fn (Blueprint $t) => $candidate === $name ? $t->dropUnique($candidate) : $t->dropIndex($candidate));
+                    }
                 }
             }
-        }
+        });
     }
 };

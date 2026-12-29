@@ -5,7 +5,7 @@ namespace App\Services\Pulse\Lines;
 use App\Models\PulseConversation;
 use App\Models\PulseEntity;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
+use App\Support\TakeTurns;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -40,9 +40,9 @@ class OutcomeService
         $side = Access::side($by, $c);
         $other = Access::otherSide($side);
 
-        // EA-8 (F-9): the state is read again inside the write transaction (they begin IMMEDIATE), so a confirm that landed
+        // EA-8 (F-9): the state is read again once it is this line's turn, so a confirm that landed
         // a moment ago cannot be overwritten by a proposal that was prepared against the old state.
-        DB::transaction(function () use ($c, $outcome, $side, $other) {
+        TakeTurns::on($c, function () use ($by, $c, $outcome, $side, $other) {
             $c->refresh();
 
             if ($c->hasConfirmedOutcome()) {
@@ -56,10 +56,10 @@ class OutcomeService
                 'outcome_'.$other.'_at' => null,
                 'outcome_disputed_at' => null,
             ])->save();
-        });
 
-        $this->lines->writeMessage($c, $by, $side, 'The other side marked this as '.$this->word($outcome).'. Waiting for you to confirm.', 'system', ['event' => 'outcome_proposed', 'outcome' => $outcome], touch: false);
-        AuditLog::record($by, 'line.outcome_propose', $c, ['outcome' => $outcome]);
+            $this->lines->writeMessage($c, $by, $side, 'The other side marked this as '.$this->word($outcome).'. Waiting for you to confirm.', 'system', ['event' => 'outcome_proposed', 'outcome' => $outcome], touch: false);
+            AuditLog::record($by, 'line.outcome_propose', $c, ['outcome' => $outcome]);
+        });
 
         $this->lines->notifySide($c, $other, $by, [
             'type' => 'outcome_proposed',
@@ -87,17 +87,19 @@ class OutcomeService
             return;
         }
 
-        $moved = PulseConversation::query()->whereKey($c->id)
-            ->where('outcome', $c->outcome)->whereNull('outcome_'.$side.'_at')
-            ->update(['outcome_'.$side.'_at' => now(), 'updated_at' => now()]);
+        TakeTurns::on($c, function () use ($by, $c, $side) {
+            $moved = PulseConversation::query()->whereKey($c->id)
+                ->where('outcome', $c->outcome)->whereNull('outcome_'.$side.'_at')
+                ->update(['outcome_'.$side.'_at' => now(), 'updated_at' => now()]);
 
-        if ($moved === 0) {
-            throw LineException::because('not_open', 'That outcome changed. Look again.');
-        }
+            if ($moved === 0) {
+                throw LineException::because('not_open', 'That outcome changed. Look again.');
+            }
 
-        $c->refresh();
-        $this->lines->writeMessage($c, $by, $side, 'Both sides confirmed: '.$this->word($c->outcome).'.', 'system', ['event' => 'outcome_confirmed', 'outcome' => $c->outcome], touch: false);
-        AuditLog::record($by, 'line.outcome_confirm', $c, ['outcome' => $c->outcome]);
+            $c->refresh();
+            $this->lines->writeMessage($c, $by, $side, 'Both sides confirmed: '.$this->word($c->outcome).'.', 'system', ['event' => 'outcome_confirmed', 'outcome' => $c->outcome], touch: false);
+            AuditLog::record($by, 'line.outcome_confirm', $c, ['outcome' => $c->outcome]);
+        });
 
         // Accepted either way; a pair that keeps confirming each other's results is held back from public counts for a person to look at.
         app(RingCheck::class)->assess($c);
@@ -122,8 +124,8 @@ class OutcomeService
 
         $proposerSide = null;
 
-        // EA-8 (F-9): checked and written under the same write lock, so a dispute cannot undo a confirm that just landed.
-        DB::transaction(function () use ($c, $side, &$proposerSide) {
+        // EA-8 (F-9): checked and written in the same turn, so a dispute cannot undo a confirm that just landed.
+        TakeTurns::on($c, function () use ($by, $c, $side, &$proposerSide) {
             $c->refresh();
 
             if ($c->outcome === 'none' || $c->outcome_side === $side || $c->hasConfirmedOutcome()) {
@@ -139,10 +141,10 @@ class OutcomeService
                 'outcome_recipient_at' => null,
                 'outcome_disputed_at' => now(),
             ])->save();
-        });
 
-        $this->lines->writeMessage($c, $by, $side, 'The proposed outcome was disputed and cleared.', 'system', ['event' => 'outcome_disputed'], touch: false);
-        AuditLog::record($by, 'line.outcome_dispute', $c);
+            $this->lines->writeMessage($c, $by, $side, 'The proposed outcome was disputed and cleared.', 'system', ['event' => 'outcome_disputed'], touch: false);
+            AuditLog::record($by, 'line.outcome_dispute', $c);
+        });
 
         $this->lines->notifySide($c, $proposerSide, $by, [
             'type' => 'outcome_disputed',

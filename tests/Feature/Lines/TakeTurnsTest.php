@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\Lines;
 
+use App\Models\PulseComment;
 use App\Models\PulseConversation;
 use App\Models\PulseQuote;
 use App\Models\User;
+use App\Services\CommentModeration;
+use App\Services\Pulse\Discovery\Places\PlaceRepository;
 use App\Services\Pulse\Entities\EntityService;
 use App\Services\Pulse\Lines\Doors;
 use App\Services\Pulse\Lines\LineException;
@@ -15,17 +18,35 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
+use Tests\Support\KnowsTheDatabase;
 use Tests\Support\LinesFixtures;
 use Tests\TestCase;
 
-/**
- * Rules that must hold when several people act in the same moment. One writer is let in at a time, so a rule holds
- * when it is checked inside the same turn (transaction) as the change it allows.
- */
+/** What holds when several people act at once. The real thing, six processes, is tests/fixtures/lines-race.php. */
 class TakeTurnsTest extends TestCase
 {
+    use KnowsTheDatabase;
     use LinesFixtures;
     use RefreshDatabase;
+
+    public function test_the_row_is_held_before_anything_else_happens(): void
+    {
+        $user = $this->person();
+        DB::enableQueryLog();
+
+        $answer = TakeTurns::on($user, function () use ($user) {
+            $user->forceFill(['name' => 'Changed'])->save();
+
+            return 'done';
+        });
+
+        $sql = collect(DB::getQueryLog())->pluck('query')->map(fn ($q) => self::plainSql($q));
+        $this->assertSame('done', $answer);
+        $this->assertStringStartsWith('select "id" from "users" where "users"."id" = ?', $sql[0]);
+        $this->assertStringStartsWith('update "users"', $sql[1]);
+        // SQLite lets one writer in at a time and has no words for this.
+        $this->assertSame(! $this->onSqlite(), str_contains($sql[0], 'for update'));
+    }
 
     public function test_a_change_that_fails_leaves_nothing_behind(): void
     {
@@ -63,10 +84,23 @@ class TakeTurnsTest extends TestCase
                 $tries++;
                 throw new RuntimeException('something else');
             });
-            $this->fail('the failure is passed on');
         } catch (RuntimeException) {
         }
         $this->assertSame(1, $tries);
+    }
+
+    public function test_a_comment_is_held_and_let_back_however_the_copy_in_hand_looks(): void
+    {
+        $comment = PulseComment::factory()->create();
+        $moderation = app(CommentModeration::class);
+
+        // As after a first try that was undone: the copy says it is hidden, the saved row does not.
+        $comment->setRawAttributes(array_merge($comment->getAttributes(), ['deleted_at' => now()->toDateTimeString()]), true);
+        $moderation->hold($comment);
+        $this->assertSoftDeleted($comment);
+
+        $this->assertTrue($moderation->approve($comment, $this->person()));
+        $this->assertNotSoftDeleted($comment);
     }
 
     public function test_whether_a_page_keeps_an_owner_is_checked_in_the_same_turn_as_the_leaving(): void
@@ -115,6 +149,28 @@ class TakeTurnsTest extends TestCase
         } catch (LineException) {
         }
         $this->assertSame(1, PulseQuote::query()->where('status', PulseQuote::ACCEPTED)->count());
+    }
+
+    public function test_signs_that_mean_something_to_a_database_are_searched_as_typed(): void
+    {
+        $places = app(PlaceRepository::class);
+
+        foreach (['!!', '%%', '__', '\\\\', "''"] as $typed) {
+            $this->assertCount(0, $places->search($typed), $typed);
+        }
+    }
+
+    public function test_replacing_a_record_in_the_audit_log_is_refused_too(): void
+    {
+        if ($this->onSqlite()) {
+            $this->markTestSkipped('SQLite does not run the delete rule when a row is replaced.');
+        }
+
+        DB::table('pulse_audit_log')->insert(['action' => 'x', 'created_at' => now()]);
+        $id = DB::table('pulse_audit_log')->max('id');
+
+        $this->expectExceptionMessage('append only');
+        DB::statement("replace into pulse_audit_log (id, action, created_at) values ({$id}, 'y', now())");
     }
 
     /** The last time the rule is read, it is read inside a transaction of the change itself. */

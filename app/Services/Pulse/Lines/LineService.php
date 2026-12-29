@@ -13,6 +13,7 @@ use App\Models\PulseSignal;
 use App\Models\User;
 use App\Services\Pulse\Discovery\AnonymousCohort;
 use App\Services\Pulse\Discovery\ContextLoader;
+use App\Support\TakeTurns;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Model;
@@ -96,9 +97,10 @@ class LineService
 
         $lostTheRace = false;
 
-        $conversation = DB::transaction(function () use ($from, $t, $kind, $context, $card, $decision, $described, $status, &$lostTheRace) {
-            // EA-8 (F-1): the same check again once this writer holds the write lock (transactions begin IMMEDIATE), so two
+        $conversation = TakeTurns::on($this->budget->row($from), function () use ($from, $t, $kind, $context, $card, $decision, $described, $status, &$lostTheRace) {
+            // EA-8 (F-1): the same check again once it is this sender's turn, so two
             // simultaneous knocks make one line, spend one budget and send one notice; the loser gets the winner's line.
+            $lostTheRace = false;
             if ($winner = $this->findActive($from, $t, $kind, $context)) {
                 $lostTheRace = true;
 
@@ -175,7 +177,7 @@ class LineService
             return $existing;
         }
 
-        return DB::transaction(function () use ($from, $user, $entity, $decision) {
+        return TakeTurns::on($this->budget->row($from), function () use ($from, $user, $entity, $decision) {
             $winner = PulseConversation::query()
                 ->where('kind', 'dm')->where('status', PulseConversation::OPEN)
                 ->where('initiator_id', $from->id)
@@ -333,7 +335,7 @@ class LineService
 
         $moderation = $this->guard->assertNotBlocked($body, $by, 'body', ['surface' => 'message']);
 
-        $message = DB::transaction(function () use ($by, $c, $side, $body, $mediaId, $moderation) {
+        $message = TakeTurns::on($c, function () use ($by, $c, $side, $body, $mediaId, $moderation) {
             $message = $this->writeMessage($c, $by, $side, $body, 'text', $moderation['verdict'] === 'hold' ? ['flagged' => true] : null, $mediaId);
 
             if ($side === 'recipient' && $c->first_response_at === null) {

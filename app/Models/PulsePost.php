@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\TakeTurns;
 use Database\Factories\PulsePostFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -144,7 +145,7 @@ class PulsePost extends Model
      */
     public function toggleReaction(User $user, string $emoji): bool
     {
-        return DB::transaction(function () use ($user, $emoji) {
+        return TakeTurns::on($this, function () use ($user, $emoji) {
             $removed = $this->reactions()->where('user_id', $user->id)->delete();
 
             if ($removed > 0) {

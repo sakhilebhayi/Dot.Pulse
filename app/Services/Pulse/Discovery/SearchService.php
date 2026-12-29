@@ -157,7 +157,7 @@ class SearchService
         $like = $this->like(Str::lower($q)).'%';
 
         $entities = DB::table('pulse_entities')->where('status', 'live')->where('moderation', 'approved')->whereNull('deleted_at')
-            ->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like])->limit(5)->get(['id', 'name', 'slug', 'created_by']);
+            ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])->limit(5)->get(['id', 'name', 'slug', 'created_by']);
 
         foreach ($entities as $e) {
             if (! isset($ctx->blockedUserIds[(int) $e->created_by]) && ! isset($ctx->mutedEntities[(string) $e->id]) && ! isset($ctx->mutedEntities[(string) $e->slug])) {
@@ -167,7 +167,7 @@ class SearchService
 
         $titles = PulseSignal::query()->where('status', 'live')->where(fn ($w) => $w->whereNull('expires_at')->orWhere('expires_at', '>', now()))
             ->where('kind', '!=', 'talent')->where('anonymous', false)
-            ->whereRaw("LOWER(title) LIKE ? ESCAPE '\\'", [$like])->orderByDesc('published_at')->limit(8)->get();
+            ->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", [$like])->orderByDesc('published_at')->limit(8)->get();
         $pack = SignalPack::build($titles);
 
         foreach ($titles as $s) {
@@ -222,17 +222,18 @@ class SearchService
         }
 
         if ($terms !== []) {
-            $query->where(function ($w) use ($terms) {
+            $text = in_array($query->getConnection()->getDriverName(), ['mysql', 'mariadb'], true) ? 'CHAR' : 'TEXT';
+            $query->where(function ($w) use ($terms, $text) {
                 foreach ($terms as $t) {
                     $like = '%'.$this->like($t).'%';
                     // An anonymous card is found on its skills alone (the same attributes its k-anonymity cohort is made of):
                     // words in a free-text headline, interests or the experience band could single one person out.
                     $w->orWhere(fn ($free) => $free->where('anonymous', false)->where(fn ($any) => $any
-                        ->whereRaw("LOWER(title) LIKE ? ESCAPE '\\'", [$like])
-                        ->orWhereRaw("LOWER(COALESCE(excerpt, '')) LIKE ? ESCAPE '\\'", [$like])
-                        ->orWhereRaw("LOWER(CAST(topics AS TEXT)) LIKE ? ESCAPE '\\'", [$like])
-                        ->orWhereIn('entity_id', fn ($sub) => $sub->select('id')->from('pulse_entities')->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like]))))
-                        ->orWhereRaw("LOWER(CAST(skills AS TEXT)) LIKE ? ESCAPE '\\'", [$like]);
+                        ->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("LOWER(COALESCE(excerpt, '')) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("LOWER(CAST(topics AS {$text})) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereIn('entity_id', fn ($sub) => $sub->select('id')->from('pulse_entities')->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like]))))
+                        ->orWhereRaw("LOWER(CAST(skills AS {$text})) LIKE ? ESCAPE '!'", [$like]);
                 }
             });
         }
@@ -372,9 +373,9 @@ class SearchService
             ->where(function ($w) use ($terms) {
                 foreach ($terms as $t) {
                     $like = '%'.$this->like($t).'%';
-                    $w->orWhereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like])
-                        ->orWhereRaw("LOWER(COALESCE(tagline, '')) LIKE ? ESCAPE '\\'", [$like])
-                        ->orWhereRaw("LOWER(COALESCE(industry, '')) LIKE ? ESCAPE '\\'", [$like]);
+                    $w->orWhereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("LOWER(COALESCE(tagline, '')) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("LOWER(COALESCE(industry, '')) LIKE ? ESCAPE '!'", [$like]);
                 }
             })
             ->limit(60)
@@ -513,7 +514,7 @@ class SearchService
 
     private function like(string $s): string
     {
-        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $s);
+        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $s);
     }
 
     private function encode(int $offset): string

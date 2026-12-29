@@ -25,7 +25,7 @@ trait LinesFixtures
     /** An established adult with a profile. */
     protected function person(array $profile = [], array $user = []): User
     {
-        $u = User::factory()->create(array_merge(['created_at' => now()->subDays(60)], $user));
+        $u = User::factory()->create(array_merge(['created_at' => now()->subDays(60), 'email' => 'person-'.Str::uuid().'@example.test'], $user));
 
         PulseProfile::query()->create(['user_id' => $u->id, 'role' => 'customer']);
         DB::table('pulse_profiles')->where('user_id', $u->id)->update(array_merge([
