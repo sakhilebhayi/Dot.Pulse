@@ -1,8 +1,8 @@
 # Privacy policy
 
-_Last updated: 8 December 2026_
+_Last updated: 29 December 2026_
 
-This policy explains what Dot.Pulse holds about you, why, for how long, and what you can do about it. Dot.Pulse is operated by **BluePin Inc** ("we", "us"), the company responsible for InfoDot and the Dot ecosystem. It is written to follow South Africa's **Protection of Personal Information Act 4 of 2013 (POPIA)**.
+This policy explains what Dot.Pulse holds about you, why, for how long, and what you can do about it. Dot.Pulse is operated by **BluePin Media, trading as BluPin Inc** ("we", "us"), the company responsible for InfoDot and the Dot ecosystem. It is written to follow South Africa's **Protection of Personal Information Act 4 of 2013 (POPIA)**.
 
 ## The short version
 
@@ -14,7 +14,7 @@ This policy explains what Dot.Pulse holds about you, why, for how long, and what
 
 ## 1. Who we are
 
-BluePin Inc is the responsible party for the personal information Pulse processes. Our Information Officer can be reached at [privacy@infodot.co.za](mailto:privacy@infodot.co.za).
+BluePin Media is the responsible party for the personal information Pulse processes. Our Information Officer can be reached at [privacy@infodot.co.za](mailto:privacy@infodot.co.za).
 
 ## 2. What we hold, why, and for how long
 
