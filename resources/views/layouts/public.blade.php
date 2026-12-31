@@ -2,6 +2,14 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="dot-roboto" data-dh-theme-key="pulse-theme">
 <head>
     @include('layouts.partials.head', ['title' => $title ?: 'Dot.Pulse: say what you want', 'description' => $description, 'csrf' => false])
+    @if (request()->is('/'))
+        <meta property="og:type" content="website">
+        <meta property="og:site_name" content="Dot.Pulse">
+        <meta property="og:title" content="Dot.Pulse: say what you want">
+        <meta property="og:description" content="Dot.Pulse introduces the people and businesses that fit what you want, shows the reasons for every match, and never contacts anyone without a yes.">
+        <meta property="og:url" content="{{ url('/') }}">
+        @include('partials.share-image')
+    @endif
 </head>
 <body>
     <a class="skip-link" href="#main">Skip to the content</a>
